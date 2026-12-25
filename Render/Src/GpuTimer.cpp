@@ -1,0 +1,51 @@
+#include "Render/Inc/GpuTimer.h"
+
+GpuTimer::GpuTimer(ID3D11Device* device) {
+    const D3D11_QUERY_DESC interval{D3D11_QUERY_TIMESTAMP_DISJOINT};
+    const D3D11_QUERY_DESC stamp{D3D11_QUERY_TIMESTAMP};
+    for (auto& slot : slots) {
+        ThrowIfFailed(device->CreateQuery(&interval, slot.interval.GetAddressOf()), "GPU interval");
+        ThrowIfFailed(device->CreateQuery(&stamp, slot.start.GetAddressOf()), "GPU start");
+        ThrowIfFailed(device->CreateQuery(&stamp, slot.finish.GetAddressOf()), "GPU finish");
+    }
+}
+
+void GpuTimer::Begin(ID3D11DeviceContext* gpu, bool prepass) {
+    Poll(gpu);
+    ++frame;
+    if (pending == slots.size()) return;
+    active = &slots[(head + pending) % slots.size()];
+    active->sample = {frame, prepass};
+    gpu->Begin(active->interval.Get());
+    gpu->End(active->start.Get());
+}
+
+void GpuTimer::End(ID3D11DeviceContext* gpu) {
+    if (!active) return;
+    gpu->End(active->finish.Get());
+    gpu->End(active->interval.Get());
+    ++pending;
+    active = nullptr;
+}
+
+GpuTime GpuTimer::Poll(ID3D11DeviceContext* gpu) {
+    const auto ready = [&](ID3D11Query* query, auto& data) {
+        const auto hr = gpu->GetData(query, &data, sizeof(data), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+        ThrowIfFailed(hr, "GPU timing query");
+        return hr == S_OK;
+    };
+    while (pending) {
+        const auto& slot = slots[head];
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
+        UINT64 start, finish;
+        if (!ready(slot.interval.Get(), clock) || !ready(slot.start.Get(), start) ||
+            !ready(slot.finish.Get(), finish)) break;
+        if (!clock.Disjoint && clock.Frequency && finish >= start) {
+            latest = slot.sample;
+            latest.milliseconds = 1000.0 * double(finish - start) / double(clock.Frequency);
+        }
+        head = (head + 1) % slots.size();
+        --pending;
+    }
+    return latest;
+}

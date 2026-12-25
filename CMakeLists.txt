@@ -17,6 +17,8 @@ add_library(RenderCore STATIC
     Render/Src/Mesh.cpp
     Render/Src/Material.cpp
     Render/Src/DepthBuffer.cpp
+    Render/Src/DepthPrePass.cpp
+    Render/Src/GpuTimer.cpp
     Render/Src/RenderTarget.cpp
     Render/Src/RenderStates.cpp
     Render/Src/RenderQueue.cpp

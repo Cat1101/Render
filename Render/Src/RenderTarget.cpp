@@ -23,12 +23,14 @@ RenderTarget::RenderTarget(ID3D11Device* device, UINT width, UINT height, UINT s
     ThrowIfFailed(device->CreateShaderResourceView(source, nullptr, m_view.GetAddressOf()), "Scene SRV");
 }
 
-void RenderTarget::Begin(ID3D11DeviceContext* context, const DepthBuffer& depth) const {
-    constexpr float clear[] = {0.06f, 0.1f, 0.16f, 1};
-    context->OMSetRenderTargets(1, m_target.GetAddressOf(), depth.DSV());
+void RenderTarget::Bind(ID3D11DeviceContext* context, ID3D11DepthStencilView* depth) const {
+    context->OMSetRenderTargets(1, m_target.GetAddressOf(), depth);
     context->RSSetViewports(1, &m_viewport);
+}
+
+void RenderTarget::ClearColor(ID3D11DeviceContext* context) const {
+    constexpr float clear[] = {0.06f, 0.1f, 0.16f, 1};
     context->ClearRenderTargetView(m_target.Get(), clear);
-    context->ClearDepthStencilView(depth.DSV(), D3D11_CLEAR_DEPTH, 1, 0);
 }
 
 void RenderTarget::Resolve(ID3D11DeviceContext* context) const {

@@ -32,6 +32,8 @@ RenderStates::RenderStates(ID3D11Device* device) {
     depth.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
     depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
     ThrowIfFailed(device->CreateDepthStencilState(&depth, readOnly.GetAddressOf()), "Read only");
+    depth.DepthFunc = D3D11_COMPARISON_EQUAL;
+    ThrowIfFailed(device->CreateDepthStencilState(&depth, equal.GetAddressOf()), "Prepass depth test");
     depth.DepthEnable = FALSE;
     ThrowIfFailed(device->CreateDepthStencilState(&depth, disabled.GetAddressOf()), "Screen depth");
 
@@ -62,11 +64,15 @@ void RenderStates::Apply(ID3D11DeviceContext* context, Pipeline pass) const {
     const bool transparent = pass == Pipeline::Transparent;
     context->RSSetState(pass == Pipeline::Shadow ? shadow.Get() :
                         (sky || screen ? twoSided.Get() : solid.Get()));
-    context->OMSetDepthStencilState(screen ? disabled.Get() :
-                                    (sky || transparent ? readOnly.Get() : nullptr), 0);
+    // Default D3D11 depth state is LESS with writes enabled.
+    ID3D11DepthStencilState* depth = nullptr;
+    if (screen) depth = disabled.Get();
+    else if (sky || transparent) depth = readOnly.Get();
+    else if (pass == Pipeline::OpaqueEqual) depth = equal.Get();
+    context->OMSetDepthStencilState(depth, 0);
     context->OMSetBlendState(transparent ? alpha.Get() : nullptr, nullptr, 0xffffffff);
     context->PSSetSamplers(7, 1, comparison.GetAddressOf());
-    if (pass == Pipeline::Opaque || transparent) {
+    if (pass == Pipeline::Opaque || pass == Pipeline::OpaqueEqual || transparent) {
         context->PSSetSamplers(0, 1, material.GetAddressOf());
     }
     if (screen) {

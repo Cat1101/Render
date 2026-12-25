@@ -26,11 +26,15 @@ struct PassStats {
 };
 
 struct ViewStats {
-    PassStats opaque, transparent, sky;
+    PassStats depth, opaque, transparent, sky;
     PassStats Total() const {
         auto result = opaque;
         result += transparent;
         result += sky;
+        // Count camera visibility once, even though opaque meshes are submitted twice.
+        result.drawCalls += depth.drawCalls;
+        result.triangles += depth.triangles;
+        result.patches += depth.patches;
         return result;
     }
 };

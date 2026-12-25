@@ -41,6 +41,7 @@ void D3D_Render(float dt) {
     scene->Toggle(DIK_F10, options.direct);
     scene->Toggle(DIK_F11, options.ibl);
     scene->Toggle(DIK_F12, options.headlights);
+    scene->Toggle(DIK_P, options.depthPrePass);
     scene->Toggle(DIK_C, options.culling);
     if (!scene->grid) scene->player.Update(dt);
     renderer->Render(scene->Frame(dt));
@@ -49,9 +50,13 @@ void D3D_Render(float dt) {
     if (now >= nextUpdate) {
         const auto main = renderer->Stats().main.Total();
         const auto total = renderer->Stats().Total();
-        char title[200];
-        sprintf_s(title, "Render | Culling [C] %s | Main %u/%u (%u culled) | Frame %u draws, "
+        const auto timing = renderer->LatestGpuTime();
+        const auto gpu = timing.frame && timing.prepass == options.depthPrePass
+            ? std::format("{:.2f} ms", timing.milliseconds) : "pending";
+        char title[240];
+        sprintf_s(title, "Render | Prepass [P] %s | GPU %s | Culling [C] %s | Main %u/%u (%u culled) | Frame %u draws, "
                          "%llu input triangles (%llu patches)",
+                  options.depthPrePass ? "on" : "off", gpu.c_str(),
                   options.culling ? "on" : "off", main.visible, main.objects, main.culled,
                   total.drawCalls, total.triangles, total.patches);
         SetWindowTextA(window, title);

@@ -16,7 +16,7 @@ namespace {
 
 ForwardRenderer::ForwardRenderer(GraphicsDevice& graphics)
     : graphics(graphics), samples(ChooseSamples(graphics.GetDevice(), options.msaa)),
-      context(graphics, samples), toneMap(graphics) {}
+      context(graphics, samples), timer(graphics.GetDevice()), toneMap(graphics) {}
 
 void ForwardRenderer::Resize() {
     context.UnbindInputs();
@@ -25,9 +25,12 @@ void ForwardRenderer::Resize() {
     context.resources.main = ViewTarget(graphics.GetDevice(), graphics.GetWidth(), graphics.GetHeight(), samples);
 }
 
-void OpaquePass::Execute(RenderContext& context, PassStats& stats) {
-    context.states.Apply(context.gpu, Pipeline::Opaque);
-    context.Draw(context.queue.opaque, stats);
+void OpaquePass::Execute(RenderContext& context, PassStats& stats, bool prepassed) {
+    context.states.Apply(context.gpu, prepassed ? Pipeline::OpaqueEqual : Pipeline::Opaque);
+    // LESS keeps the first mesh at tied depth. EQUAL shades all ties, so draw it last.
+    auto& opaque = context.queue.opaque;
+    if (prepassed) std::reverse(opaque.begin(), opaque.end());
+    context.Draw(opaque, stats);
 }
 
 void SkyboxPass::Execute(RenderContext& context, Skybox& sky, PassStats& stats) {
@@ -47,8 +50,15 @@ void ForwardRenderer::RenderView(Camera& camera, const FrameData& frame, ViewTar
     const auto& view = camera.View();
     context.queue.BuildView(frame.objects, view, stats, options.culling, options.transparency);
     context.view.SetData(context.gpu, {view.viewProjection, view.direction, 0, view.position});
-    target.color.Begin(context.gpu, target.depth);
-    opaque.Execute(context, stats.opaque);
+    if (options.depthPrePass) {
+        depthPrePass.Execute(context, target.depth, stats);
+        target.color.Bind(context.gpu, target.depth.ReadOnlyDSV());
+    } else {
+        target.color.Bind(context.gpu, target.depth.DSV());
+        target.depth.Clear(context.gpu);
+    }
+    target.color.ClearColor(context.gpu);
+    opaque.Execute(context, stats.opaque, options.depthPrePass);
     if (options.sky) skybox.Execute(context, frame.sky, stats.sky);
     if (options.transparency) transparent.Execute(context, stats.transparent);
     target.color.Resolve(context.gpu);
@@ -116,6 +126,7 @@ void ForwardRenderer::Render(const FrameData& frame) {
     const auto& projection = frame.point.GetShadowProjection();
     data.pointDepth = {projection._33, projection._43};
     data.shadows = options.shadows;
+    timer.Begin(context.gpu, options.depthPrePass);
     context.frame.SetData(context.gpu, data);
 
     if (options.shadows) shadows.Execute(context, data.lightMatrix, frame.point, frame.objects, options.culling);
@@ -123,4 +134,5 @@ void ForwardRenderer::Render(const FrameData& frame) {
     if (options.preview) RenderView(frame.secondary, frame, context.resources.secondary, context.stats.secondary);
     RenderView(frame.main, frame, context.resources.main, context.stats.main);
     Composite();
+    timer.End(context.gpu);
 }

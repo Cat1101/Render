@@ -12,13 +12,13 @@ void RenderContext::BindBuffers() {
     gpu->PSSetConstantBuffers(0, std::size(buffers), buffers);
 }
 
-void RenderContext::Draw(const DrawList& list, PassStats& counters, bool shadow) {
+void RenderContext::Draw(const DrawList& list, PassStats& counters, RenderPassType passType) {
     const Material* previous = nullptr;
     for (const auto* item : list) {
         if (previous != item->material) {
             previous = item->material;
-            const auto data = previous->Bind(gpu, shadow);
-            if (!shadow) material.SetData(gpu, data);
+            const auto data = previous->Bind(gpu, passType);
+            if (passType == RenderPassType::Forward) material.SetData(gpu, data);
         }
         object.SetData(gpu, {item->World(), item->receivesShadow});
         const auto& mesh = item->Geometry();

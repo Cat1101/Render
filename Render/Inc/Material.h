@@ -2,6 +2,8 @@
 #include "TesselationShaderProgram.h"
 #include "ConstantBufferTypes.h"
 
+enum class RenderPassType { Forward, Shadow, DepthOnly };
+
 struct ShaderTechnique {
     ShaderProgram& forward;
     ShaderProgram& depth;
@@ -24,5 +26,5 @@ struct Material {
     MaterialProperties properties;
 
     bool Transparent() const { return opacity || properties.opacity < 1; }
-    MaterialCB Bind(ID3D11DeviceContext* context, bool shadow) const;
+    MaterialCB Bind(ID3D11DeviceContext* context, RenderPassType pass) const;
 };

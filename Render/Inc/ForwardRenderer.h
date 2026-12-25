@@ -1,10 +1,13 @@
 #pragma once
 #include "ShadowPass.h"
+#include "DepthPrePass.h"
+#include "GpuTimer.h"
 #include "Skybox.h"
 #include "Lights/DirectionLight.h"
 #include "Lights/SpotLight.h"
 
 struct RenderOptions {
+    bool depthPrePass = true;
     bool culling = true;
     bool direct = true;
     bool ibl = true;
@@ -19,7 +22,7 @@ struct RenderOptions {
     float exposure = 1.25f;
 };
 
-struct OpaquePass { void Execute(RenderContext& context, PassStats& stats); };
+struct OpaquePass { void Execute(RenderContext& context, PassStats& stats, bool prepassed); };
 struct TransparentPass { void Execute(RenderContext& context, PassStats& stats); };
 struct SkyboxPass { void Execute(RenderContext& context, Skybox& sky, PassStats& stats); };
 
@@ -55,6 +58,7 @@ public:
     void Render(const FrameData& frame);
     RenderOptions options;
     const RenderStats& Stats() const { return context.stats; }
+    GpuTime LatestGpuTime() { return timer.Poll(context.gpu); }
     UINT SampleCount() const { return samples; }
 
 private:
@@ -63,7 +67,9 @@ private:
     GraphicsDevice& graphics;
     UINT samples;
     RenderContext context;
+    GpuTimer timer;
     ShadowPass shadows;
+    DepthPrePass depthPrePass;
     OpaquePass opaque;
     SkyboxPass skybox;
     TransparentPass transparent;

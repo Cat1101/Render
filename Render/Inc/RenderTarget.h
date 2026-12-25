@@ -4,7 +4,8 @@
 class RenderTarget {
 public:
     RenderTarget(ID3D11Device* device, UINT width, UINT height, UINT samples);
-    void Begin(ID3D11DeviceContext* context, const DepthBuffer& depth) const;
+    void Bind(ID3D11DeviceContext* context, ID3D11DepthStencilView* depth) const;
+    void ClearColor(ID3D11DeviceContext* context) const;
     void Resolve(ID3D11DeviceContext* context) const;
     ID3D11ShaderResourceView* SRV() const { return m_view.Get(); }
     const D3D11_VIEWPORT& Viewport() const { return m_viewport; }

@@ -10,7 +10,7 @@ void ShadowPass::Execute(RenderContext& context, const XMFLOAT4X4& sun, const Po
         context.queue.BuildCasters(objects, matrix, stats, culling, range);
         depth.BindAndClear(gpu, face);
         context.view.SetData(gpu, {matrix});
-        context.Draw(context.queue.casters, stats, true);
+        context.Draw(context.queue.casters, stats, RenderPassType::Shadow);
     };
     draw(context.resources.sun, 0, sun, context.stats.sun);
     const auto light = point.GetLightShaderData();

@@ -38,6 +38,6 @@ struct RenderContext {
 
     RenderContext(GraphicsDevice& graphics, UINT samples);
     void BindBuffers();
-    void Draw(const DrawList& list, PassStats& stats, bool shadow = false);
+    void Draw(const DrawList& list, PassStats& stats, RenderPassType passType = RenderPassType::Forward);
     void UnbindInputs();
 };

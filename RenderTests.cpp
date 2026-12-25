@@ -205,6 +205,86 @@ namespace {
         Require(queue.transparent.size() == 2 && queue.transparent.front() == &glass[0], "Reverse alpha order");
     }
 
+    void CheckDepthViews(GraphicsDevice& graphics, UINT samples) {
+        DepthBuffer depth(graphics.GetDevice(), 128, 128, DepthBuffer::Type::Scene, samples);
+        D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
+        depth.SRV()->GetDesc(&srv);
+        Require(srv.Format == DXGI_FORMAT_R32_FLOAT && srv.ViewDimension ==
+                (samples == 1 ? D3D11_SRV_DIMENSION_TEXTURE2D : D3D11_SRV_DIMENSION_TEXTURE2DMS),
+                "Depth SRV format");
+        D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
+        depth.ReadOnlyDSV()->GetDesc(&dsv);
+        Require(dsv.Flags == D3D11_DSV_READ_ONLY_DEPTH && dsv.Format == DXGI_FORMAT_D32_FLOAT,
+                "Read-only DSV");
+        auto* gpu = graphics.GetContext();
+        auto* view = depth.SRV();
+        gpu->OMSetRenderTargets(0, nullptr, depth.ReadOnlyDSV());
+        gpu->PSSetShaderResources(0, 1, &view);
+        ComPtr<ID3D11ShaderResourceView> bound;
+        gpu->PSGetShaderResources(0, 1, bound.GetAddressOf());
+        Require(bound.Get() == view, "Depth SRV and read-only DSV conflict");
+        view = nullptr;
+        gpu->PSSetShaderResources(0, 1, &view);
+        gpu->OMSetRenderTargets(0, nullptr, nullptr);
+    }
+
+    void CheckPrepass(GraphicsDevice& graphics, ForwardRenderer& renderer, DemoScene& scene,
+                      const char* label, bool benchmark = false, bool save = false) {
+        auto* gpu = graphics.GetContext();
+        ComPtr<ID3D11Query> query;
+        const D3D11_QUERY_DESC desc{D3D11_QUERY_PIPELINE_STATISTICS};
+        ThrowIfFailed(graphics.GetDevice()->CreateQuery(&desc, query.GetAddressOf()), "Pipeline query");
+        std::array<std::vector<double>, 2> times;
+        UINT64 invocations[2]{};
+        unsigned calls[2]{};
+        Pixels reference;
+        const auto previous = renderer.options.depthPrePass;
+        auto last = renderer.LatestGpuTime().frame;
+        const int rounds = benchmark ? 13 : 1;
+        for (int i = 0; i < rounds; ++i) {
+            for (int mode : {0, 1}) {
+                renderer.options.depthPrePass = mode != 0;
+                if (!i) gpu->Begin(query.Get());
+                renderer.Render(scene.Frame(0));
+                if (!i) gpu->End(query.Get());
+                auto pixels = ReadBack(graphics);
+                graphics.Present(false);
+                const auto timing = renderer.LatestGpuTime();
+                if (i >= 2 && timing.frame > last && timing.prepass == bool(mode))
+                    times[mode].push_back(timing.milliseconds);
+                last = timing.frame;
+                if (i) continue;
+                D3D11_QUERY_DATA_PIPELINE_STATISTICS data{};
+                Require(gpu->GetData(query.Get(), &data, sizeof(data), 0) == S_OK, "Pipeline query pending");
+                invocations[mode] = data.PSInvocations;
+                const auto& stats = renderer.Stats();
+                calls[mode] = stats.Total().drawCalls;
+                for (const auto* view : {&stats.main, &stats.secondary}) {
+                    Require(view->depth.drawCalls == (mode ? view->opaque.drawCalls : 0) &&
+                            view->depth.patches == (mode ? view->opaque.patches : 0),
+                            "Depth pass must reuse visible opaque geometry");
+                }
+                if (save) SaveFrame(pixels, graphics.GetWidth(), graphics.GetHeight(),
+                                    mode ? "depth-on.bmp" : "depth-off.bmp");
+                if (!mode) reference = std::move(pixels);
+                else {
+                    const auto changed = ChangedPixels(reference, pixels);
+                    printf("Prepass %s: changed=%zu draws=%u->%u PS=%llu->%llu\n",
+                           label, changed, calls[0], calls[1], invocations[0], invocations[1]);
+                    Require(changed == 0, "Depth prepass changed image");
+                }
+            }
+        }
+        renderer.options.depthPrePass = previous;
+        if (!benchmark) return;
+        for (auto& samples : times) {
+            Require(samples.size() >= 5, "Insufficient valid timestamp pairs");
+            std::sort(samples.begin(), samples.end());
+        }
+        printf("%s GPU median (ms): %.3f -> %.3f\n", label,
+               times[0][times[0].size() / 2], times[1][times[1].size() / 2]);
+    }
+
     void Exercise(GraphicsDevice& graphics) {
         ForwardRenderer renderer(graphics);
         DemoScene scene(graphics.GetDevice(), graphics.GetContext(), 1024, 576);
@@ -245,15 +325,20 @@ namespace {
             for (const auto& face : after.cube) printf(" %u", face.visible);
             puts("");
             Require(changed < 10, label);
-            Require(after.Total().drawCalls + after.Total().culled == before.Total().drawCalls,
+            Require(after.Total().drawCalls + after.Total().culled + after.main.depth.culled +
+                    after.secondary.depth.culled == before.Total().drawCalls,
                     "Draw accounting");
             return result;
         };
+        CheckDepthViews(graphics, renderer.SampleCount());
+        CheckDepthViews(graphics, 1);
+        CheckPrepass(graphics, renderer, scene, "terrain", true, true);
         compare("base");
         options.preview = true;
         const auto initial = scene.camera;
         scene.camera.SetTransform({1, 1, -2}, {1, -0.3f, 0.3f});
         options.culling = false;
+        CheckPrepass(graphics, renderer, scene, "two views, no culling");
         SaveFrame(draw(), 1024, 576, "before.bmp");
         SaveFrame(compare("turned"), 1024, 576, "after.bmp");
         const auto& stats = renderer.Stats();
@@ -262,6 +347,7 @@ namespace {
         scene.camera = initial;
         options.preview = false;
         scene.time = 2.5f;
+        CheckPrepass(graphics, renderer, scene, "rotated terrain");
         compare("rotated terrain");
         scene.time = 0;
         const auto originalObjects = scene.objects;
@@ -279,6 +365,25 @@ namespace {
         SaveFrame(noCaster, 1024, 576, "no-caster.bmp");
         scene.objects = originalObjects;
         scene.dirLight = originalSun;
+        // Same material preserves far-to-near order under the stable material sort.
+        scene.objects.front().visible = false;
+        scene.objects.erase(scene.objects.begin() + 1, scene.objects.end());
+        scene.camera.SetTransform({0, 0, -3}, {0, 0, 1});
+        for (int layer = 11; layer >= 0; --layer) {
+            const float scale = 1.2f + layer * 0.1f;
+            scene.objects.emplace_back(scene.sphere, scene.brick,
+                XMMatrixScaling(scale, scale, scale) * XMMatrixTranslation(0, 0, layer * 0.32f), false);
+        }
+        options.shadows = false;
+        CheckPrepass(graphics, renderer, scene, "overdraw", true);
+        // Two materials at identical depth must pick the same winner with LESS and EQUAL.
+        scene.objects.erase(scene.objects.begin() + 1, scene.objects.end());
+        scene.objects.emplace_back(scene.sphere, scene.brick, XMMatrixIdentity(), false);
+        scene.objects.emplace_back(scene.sphere, scene.swatches.front(), XMMatrixIdentity(), false);
+        CheckPrepass(graphics, renderer, scene, "coplanar materials");
+        options.shadows = true;
+        scene.camera = initial;
+        scene.objects = originalObjects;
         const auto baseline = draw();
         Require(ChangedPixels(baseline, draw()) < 10, "Unstable frame");
         const auto check = [&](bool& flag, const char* name) {
@@ -313,6 +418,7 @@ namespace {
         const auto lit = compare("PBR");
         SaveFrame(lit, 1024, 576, "pbr.bmp");
         options.direct = false;
+        CheckPrepass(graphics, renderer, scene, "IBL", true);
         const auto indirect = compare("IBL");
         SaveFrame(indirect, 1024, 576, "ibl.bmp");
         options.ibl = false;
@@ -391,6 +497,7 @@ namespace {
         graphics.Resize(480, 720);
         renderer.Resize();
         scene.Resize(480, 720);
+        CheckPrepass(graphics, renderer, scene, "portrait 1x");
         Require(compare("portrait").size() == 480 * 720, "Resize");
         options.msaa = true;
         renderer.Resize();

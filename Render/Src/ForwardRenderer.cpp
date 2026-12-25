@@ -98,13 +98,22 @@ void ForwardRenderer::Render(const FrameData& frame) {
     data.dirLight = frame.sun.GetLightShaderData();
     data.lightMatrix = frame.sun.GetViewProjectionMatrix();
     data.pointLights[0] = frame.point.GetLightShaderData();
-    data.pointLightCount = 1;
+    data.pointLightCount = options.direct ? 1 : 0;
+    if (!options.direct) data.dirLight.intensity = 0;
+    if (options.direct && options.headlights) {
+        if (frame.spots.size() > std::size(data.spotLights))
+            throw std::length_error("Too many spotlights");
+        for (const auto& spot : frame.spots)
+            data.spotLights[data.spotLightCount++] = spot.GetLightShaderData();
+    }
+    data.iblStrength = options.ibl ? 1.0f : 0.0f;
     const auto& projection = frame.point.GetShadowProjection();
     data.pointDepth = {projection._33, projection._43};
     data.shadows = options.shadows;
     context.frame.SetData(context.gpu, data);
 
     if (options.shadows) shadows.Execute(context, data.lightMatrix, frame.point);
+    frame.sky.Environment().Bind();
     if (options.preview) RenderView(frame.secondary, frame.sky, context.resources.secondary);
     RenderView(frame.main, frame.sky, context.resources.main);
     Composite();

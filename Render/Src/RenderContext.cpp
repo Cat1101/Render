@@ -17,8 +17,8 @@ void RenderContext::Draw(const DrawList& list, bool shadow) {
     for (const auto* item : list) {
         if (previous != item->material) {
             previous = item->material;
-            previous->Bind(gpu, shadow);
-            if (!shadow) material.SetData(gpu, {previous->tint});
+            const auto data = previous->Bind(gpu, shadow);
+            if (!shadow) material.SetData(gpu, data);
         }
         object.SetData(gpu, {item->world, item->receivesShadow});
         item->mesh->Draw(gpu);
@@ -26,7 +26,7 @@ void RenderContext::Draw(const DrawList& list, bool shadow) {
 }
 
 void RenderContext::UnbindInputs() {
-    ID3D11ShaderResourceView* empty[9]{};
+    ID3D11ShaderResourceView* empty[13]{};
     gpu->PSSetShaderResources(0, std::size(empty), empty);
     gpu->DSSetShaderResources(0, 2, empty);
 }

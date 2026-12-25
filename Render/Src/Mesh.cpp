@@ -1,4 +1,5 @@
 #include "Render/Inc/Mesh.h"
+#include <cmath>
 
 Mesh::Mesh(ID3D11Device* device, ID3D11DeviceContext* context, LPCWSTR path,
            D3D11_PRIMITIVE_TOPOLOGY topology) : topology(topology) {
@@ -12,4 +13,41 @@ void Mesh::Draw(ID3D11DeviceContext* context) const {
     context->IASetIndexBuffer(indices.Get(), DXGI_FORMAT_R32_UINT, 0);
     context->IASetPrimitiveTopology(topology);
     context->DrawIndexed(count, 0, 0);
+}
+
+Mesh Mesh::Sphere(ID3D11Device* device) {
+    constexpr UINT slices = 128, stacks = 64;
+    std::vector<VERTEX> points;
+    std::vector<UINT> triangles;
+    for (UINT y = 0; y <= stacks; ++y) {
+        float v = float(y) / stacks;
+        float radius = std::sin(v * XM_PI);
+        float height = std::cos(v * XM_PI);
+        for (UINT x = 0; x <= slices; ++x) {
+            float u = float(x) / slices;
+            float s = std::sin(u * XM_2PI), c = std::cos(u * XM_2PI);
+            XMFLOAT3 n{radius * s, height, -radius * c};
+            points.push_back({n, {u, v}, n, {c, 0, s}, {height * s, -radius, -height * c}});
+            if (y < stacks && x < slices) {
+                UINT i = y * (slices + 1) + x;
+                UINT j = i + slices + 1;
+                triangles.insert(triangles.end(), {i, j, i + 1, i + 1, j, j + 1});
+            }
+        }
+    }
+
+    Mesh mesh;
+    mesh.topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    mesh.count = static_cast<UINT>(triangles.size());
+    const auto upload = [&](const auto& data, UINT bind, ID3D11Buffer** out) {
+        D3D11_BUFFER_DESC desc{};
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.ByteWidth = static_cast<UINT>(data.size() * sizeof(data.front()));
+        desc.BindFlags = bind;
+        D3D11_SUBRESOURCE_DATA init{data.data()};
+        ThrowIfFailed(device->CreateBuffer(&desc, &init, out), "Sphere geometry");
+    };
+    upload(points, D3D11_BIND_VERTEX_BUFFER, mesh.vertices.GetAddressOf());
+    upload(triangles, D3D11_BIND_INDEX_BUFFER, mesh.indices.GetAddressOf());
+    return mesh;
 }

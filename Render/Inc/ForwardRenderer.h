@@ -2,8 +2,12 @@
 #include "ShadowPass.h"
 #include "Skybox.h"
 #include "Lights/DirectionLight.h"
+#include "Lights/SpotLight.h"
 
 struct RenderOptions {
+    bool direct = true;
+    bool ibl = true;
+    bool headlights = true;
     bool shadows = true;
     bool sky = true;
     bool transparency = true;
@@ -36,6 +40,7 @@ struct FrameData {
     std::span<const RenderObject> objects;
     DirectionLight& sun;
     PointLight& point;
+    std::span<const SpotLight> spots;
     Camera& main;
     Camera& secondary;
     Skybox& sky;

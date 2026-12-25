@@ -11,11 +11,18 @@ struct ShaderTechnique {
 
 struct Material {
     const ShaderTechnique& technique;
-    Texture& color;
-    Texture& normal;
+    Texture* baseColor = nullptr;
+    Texture* normal = nullptr;
     Texture* displacement = nullptr;
     Texture* terrainNormal = nullptr;
-    XMFLOAT4 tint{1, 1, 1, 1};
+    Texture* orm = nullptr;
+    Texture* emissive = nullptr;
+    Texture* metallic = nullptr;
+    Texture* roughness = nullptr;
+    Texture* ao = nullptr;
+    Texture* opacity = nullptr;
+    MaterialProperties properties;
 
-    void Bind(ID3D11DeviceContext* context, bool shadow) const;
+    bool Transparent() const { return opacity || properties.opacity < 1; }
+    MaterialCB Bind(ID3D11DeviceContext* context, bool shadow) const;
 };

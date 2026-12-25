@@ -22,7 +22,7 @@ public:
     DirectionLight();
 
     void SetDirection(XMFLOAT3 dir);
-    void SetColor(XMFLOAT3 diff, XMFLOAT3 ambient, XMFLOAT3 specular);
+    void SetColor(XMFLOAT3 color, float intensity);
 
     DirectionLightShaderData GetLightShaderData();
 

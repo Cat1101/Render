@@ -10,43 +10,29 @@
 
 using namespace DirectX;
 
-struct DirectionLightShaderData{
-    XMFLOAT3 dir;
-    float pad1;
-    XMFLOAT3 ambient;
-    float pad2;
-    XMFLOAT3 diffuse;
-    float pad3;
-    XMFLOAT3 specular;
-    float pad4;
+struct DirectionLightShaderData {
+    XMFLOAT3 dir{};
+    float intensity = 1;
+    XMFLOAT3 color{1, 1, 1};
+    float pad{};
 };
 
-struct PointLightShaderData{
-    XMFLOAT3 pos;
-
-    float attenuationLinC;
-    float attenuationExpC;
-
-    XMFLOAT3 ambient;
-    XMFLOAT3 diffuse;
-    float pad1;
-    XMFLOAT3 specular;
-    float pad2;
+struct PointLightShaderData {
+    XMFLOAT3 pos{};
+    float range = 16;
+    XMFLOAT3 color{1, 1, 1};
+    float intensity = 1;
 };
 
-struct SpotLightShaderData{
-    XMFLOAT3 pos;
-    float pad1;
-    XMFLOAT3 dir;
-
-    float innerConeAngle;
-    float outerConeAngle;
-
-    XMFLOAT3 ambient;
-    XMFLOAT3 diffuse;
-    float pad2;
-    XMFLOAT3 specular;
-    float pad3;
+struct SpotLightShaderData {
+    XMFLOAT3 pos{};
+    float range = 16;
+    XMFLOAT3 color{1, 1, 1};
+    float intensity = 1;
+    XMFLOAT3 dir{0, 0, 1};
+    float innerCos = 0.96f;
+    float outerCos = 0.9f;
+    float pad[3]{};
 };
 
 struct FrameCB {
@@ -57,7 +43,9 @@ struct FrameCB {
     unsigned pointLightCount{};
     unsigned shadows{};
     XMFLOAT4X4 lightMatrix{};
-    float time{}, deltaTime{}, pad[2]{};
+    float time{}, deltaTime{};
+    unsigned spotLightCount{};
+    float iblStrength{};
 };
 
 struct ViewCB {
@@ -74,10 +62,25 @@ struct ObjectCB {
     float pad[3]{};
 };
 
-struct MaterialCB { XMFLOAT4 tint; };
+struct MaterialProperties {
+    XMFLOAT3 baseColor{1, 1, 1};
+    float opacity = 1;
+    XMFLOAT3 emissive{};
+    float emissiveStrength = 1;
+    float metallic = 0;
+    float roughness = 0.5f;
+    float ao = 1;
+    float normalStrength = 1;
+};
+
+struct MaterialCB {
+    MaterialProperties properties;
+    unsigned maps;
+    float pad[3]{};
+};
 struct PassCB { float exposure; unsigned toneMap, showDepth, pad; };
 
-static_assert(offsetof(FrameCB, lightMatrix) == 656 && sizeof(FrameCB) == 736);
+static_assert(offsetof(FrameCB, lightMatrix) == 432 && sizeof(FrameCB) == 512);
 static_assert(sizeof(ViewCB) == 96 && sizeof(ObjectCB) == 80);
-static_assert(sizeof(MaterialCB) == 16 && sizeof(PassCB) == 16);
+static_assert(offsetof(MaterialCB, maps) == 48 && sizeof(MaterialCB) == 64 && sizeof(PassCB) == 16);
 #endif

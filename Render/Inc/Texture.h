@@ -16,7 +16,7 @@ protected:
 
     UINT m_textureSlot{};
 public:
-    enum class Usage { Linear, Albedo, TerrainMap };
+    enum class Usage { Linear, BaseColor, Emissive, TerrainMap };
 
     Texture() = default;
     Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, ID3D11ShaderResourceView* srv, UINT textureSlot);
@@ -25,6 +25,7 @@ public:
     virtual ~Texture() = default;
 
     void GetTexture(ID3D11ShaderResourceView** ppShaderTexture, ID3D11SamplerState** ppTextureSamplerState);
+    ID3D11ShaderResourceView* SRV() const { return m_pShaderTexture.Get(); }
     UINT GetSlotNum() const;
 };
 

@@ -9,7 +9,7 @@ add_library(RenderCore STATIC
     Game/Src/FirstPlayerController.cpp Math/Src/Quaternion.cpp
     Lights/DirectionLight.cpp Lights/PointLight.cpp
     Render/Src/Camera.cpp
-    Render/Src/DDSTexture.cpp
+    Render/Src/EnvironmentLighting.cpp
     Render/Src/Texture.cpp
     Render/Src/GraphicsDevice.cpp
     Render/Src/ShaderProgram.cpp
@@ -38,7 +38,7 @@ endif()
 
 set(shaders
     shaders1.hlsl hs.hlsl ShadowTesselation.hlsl shadow_render.hlsl skybox.hlsl
-    CommonBuffers.hlsli Lighting.hlsli Terrain.hlsli PostProcess.hlsl
+    Environment.hlsl PBR.hlsli CommonBuffers.hlsli Lighting.hlsli Terrain.hlsli PostProcess.hlsl
 )
 set(scene_files
     plane.obj unt.obj skybox.obj skybox.dds

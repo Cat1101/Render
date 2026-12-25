@@ -8,7 +8,7 @@ void RenderQueue::Build(std::span<const RenderObject> objects) {
     casters.clear();
     for (const auto& object : objects) {
         if (!object.visible) continue;
-        auto& list = object.material->tint.w < 1 ? transparent : opaque;
+        auto& list = object.material->Transparent() ? transparent : opaque;
         list.push_back(&object);
         if (object.castsShadow) casters.push_back(&object);
     }

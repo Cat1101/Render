@@ -7,10 +7,6 @@
 DirectionLight::DirectionLight() {
     SetDirection({0.0f, -1.0f, 0.0f});
 
-    lightShaderData.diffuse = XMFLOAT3(1.0f, 1.0f, 1.0f);
-    lightShaderData.ambient = XMFLOAT3(0.1f, 0.1f, 0.1f);
-    lightShaderData.specular = XMFLOAT3(0.0f, 0.0f, 0.0f);
-
     GenerateProjectionMatrix();
 }
 
@@ -28,10 +24,9 @@ void DirectionLight::SetDirection(XMFLOAT3 dir) {
     GenerateViewMatrix();
 }
 
-void DirectionLight::SetColor(XMFLOAT3 diff, XMFLOAT3 ambient, XMFLOAT3 specular) {
-    lightShaderData.diffuse = diff;
-    lightShaderData.ambient = ambient;
-    lightShaderData.specular = specular;
+void DirectionLight::SetColor(XMFLOAT3 color, float intensity) {
+    lightShaderData.color = color;
+    lightShaderData.intensity = intensity;
 }
 
 void DirectionLight::GenerateViewMatrix() {

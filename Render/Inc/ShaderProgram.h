@@ -18,12 +18,11 @@ private:
     ComPtr<ID3D11InputLayout> m_layout;
     ComPtr<ID3DBlob> m_vertexCode;
 
-protected:
+public:
     static ComPtr<ID3DBlob> CompileShader(
         LPCWSTR fileName, LPCSTR entryPoint, LPCSTR profile
     );
 
-public:
     ShaderProgram(ID3D11Device* dev, ID3D11DeviceContext* devcon,
                   LPCWSTR pFileName, LPCSTR vEntryPoint, LPCSTR pEntryPoint);
 

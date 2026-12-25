@@ -20,12 +20,25 @@ ShaderTechnique::ShaderTechnique(ID3D11Device* device, ID3D11DeviceContext* cont
     depth.SetInputLayout(device, context, ied, std::size(ied));
 }
 
-void Material::Bind(ID3D11DeviceContext* context, bool shadow) const {
+MaterialCB Material::Bind(ID3D11DeviceContext* context, bool shadow) const {
     auto& shader = shadow ? technique.depth : technique.forward;
     shader.ActivateShader(context);
+    MaterialCB data{properties, 0};
     if (!shadow) {
-        shader.BindTexture(context, &color);
-        shader.BindTexture(context, &normal);
+        // Bit numbers match the pixel shader resource slots.
+        const auto bind = [&](UINT slot, Texture* map) {
+            auto* view = map ? map->SRV() : nullptr;
+            if (view) data.maps |= 1u << slot;
+            context->PSSetShaderResources(slot, 1, &view);
+        };
+        bind(0, baseColor);
+        bind(1, normal);
+        bind(2, orm);
+        bind(3, emissive);
+        bind(9, metallic);
+        bind(10, roughness);
+        bind(11, ao);
+        bind(12, opacity);
     }
     if (auto* tess = dynamic_cast<TesselationShaderProgram*>(&shader)) {
         if (!displacement || !terrainNormal) {
@@ -36,4 +49,5 @@ void Material::Bind(ID3D11DeviceContext* context, bool shadow) const {
             tess->BindDomainTexture(context, terrainNormal);
         }
     }
+    return data;
 }

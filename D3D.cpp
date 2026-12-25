@@ -20,7 +20,7 @@ void D3D_Resize(UINT width, UINT height) {
         (width == graphics.GetWidth() && height == graphics.GetHeight())) return;
     graphics.Resize(width, height);
     renderer->Resize();
-    scene->camera.SetAspectRatio(float(graphics.GetWidth()) / graphics.GetHeight());
+    scene->Resize(float(graphics.GetWidth()) / graphics.GetHeight());
 }
 
 void D3D_Render(float dt) {
@@ -33,7 +33,12 @@ void D3D_Render(float dt) {
     scene->Toggle(DIK_F6, options.sky);
     scene->Toggle(DIK_F7, options.transparency);
     scene->Toggle(DIK_F8, scene->objects[1].castsShadow);
-    scene->player.Update(dt);
+    bool grid = scene->grid;
+    if (scene->Toggle(DIK_F9, grid)) scene->SetGrid(grid);
+    scene->Toggle(DIK_F10, options.direct);
+    scene->Toggle(DIK_F11, options.ibl);
+    scene->Toggle(DIK_F12, options.headlights);
+    if (!scene->grid) scene->player.Update(dt);
     renderer->Render(scene->Frame(dt));
     graphics.Present();
 }

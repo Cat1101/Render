@@ -17,9 +17,9 @@ private:
 public:
     PointLight();
 
-    void SetAttenuationCoefficients(float linear, float exponent);
+    void SetRange(float range);
     void SetPosition(XMFLOAT3 pos);
-    void SetColor(XMFLOAT3 diff, XMFLOAT3 ambient, XMFLOAT3 specular);
+    void SetColor(XMFLOAT3 color, float intensity);
 
     PointLightShaderData GetLightShaderData();
     const XMFLOAT4X4& GetShadowProjection() const { return m_shadowProjection; }

@@ -1,34 +1,27 @@
-struct DirLight{
+struct DirLight {
     float3 dir;
-
-    float3 ambient;
-    float3 diffuse;
-    float3 specular;
+    float intensity;
+    float3 color;
+    float pad;
 };
 
-struct PointLight{
+struct PointLight {
     float3 pos;
-
-    float attenuationLinC;
-    float attenuationExpC;
-
-    float3 ambient;
-    float3 diffuse;
-    float3 specular;
+    float range;
+    float3 color;
+    float intensity;
 };
 
-struct SpotLight{
+struct SpotLight {
     float3 pos;
+    float range;
+    float3 color;
+    float intensity;
     float3 dir;
-
-    float innerConeAngle;
-    float outerConeAngle;
-
-    float3 ambient;
-    float3 diffuse;
-    float3 specular;
+    float innerCos;
+    float outerCos;
+    float3 pad;
 };
-
 
 cbuffer FrameCB : register(b0)
 {
@@ -41,7 +34,8 @@ cbuffer FrameCB : register(b0)
     float4x4 lightMatrix;
     float time;
     float deltaTime;
-    float2 framePadding;
+    uint spotLightCount;
+    float iblStrength;
 };
 
 cbuffer ViewCB : register(b1)
@@ -62,7 +56,16 @@ cbuffer ObjectCB : register(b2)
 
 cbuffer MaterialCB : register(b3)
 {
-    float4 tint;
+    float3 baseColor;
+    float opacity;
+    float3 emissive;
+    float emissiveStrength;
+    float metallic;
+    float roughness;
+    float ao;
+    float normalStrength;
+    uint maps;
+    float3 materialPadding;
 };
 
 cbuffer PassCB : register(b4)

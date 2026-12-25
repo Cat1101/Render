@@ -12,5 +12,5 @@ private:
     ComPtr<ID3D11RasterizerState> shadow, solid, twoSided;
     ComPtr<ID3D11DepthStencilState> readOnly, disabled;
     ComPtr<ID3D11BlendState> alpha;
-    ComPtr<ID3D11SamplerState> comparison, linear;
+    ComPtr<ID3D11SamplerState> comparison, linear, material;
 };

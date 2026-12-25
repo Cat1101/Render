@@ -41,7 +41,8 @@ Texture::Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCSTR fileName
     desc.Width = width;
     desc.Height = height;
     desc.ArraySize = 1;
-    desc.Format = usage == Usage::Albedo ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.Format = (usage == Usage::BaseColor || usage == Usage::Emissive)
+        ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;

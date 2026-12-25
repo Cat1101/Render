@@ -1,9 +1,20 @@
 #include "CommonBuffers.hlsli"
+#include "PBR.hlsli"
 
-Texture2D albedo : register(t0);
-SamplerState albedoSample : register(s0);
-Texture2D normal : register(t1);
-SamplerState normalSample : register(s1);
+Texture2D baseMap : register(t0);
+Texture2D normalMap : register(t1);
+Texture2D ormMap : register(t2);
+Texture2D emissionMap : register(t3);
+TextureCube irradiance : register(t4);
+TextureCube prefiltered : register(t5);
+Texture2D brdfLut : register(t6);
+Texture2D metalMap : register(t9);
+Texture2D roughMap : register(t10);
+Texture2D aoMap : register(t11);
+Texture2D opacityMap : register(t12);
+
+SamplerState materialSampler : register(s0);
+SamplerState environmentSampler : register(s4);
 
 Texture2D<float> sunDepth : register(t7);
 TextureCube<float> cubeDepth : register(t8);
@@ -58,33 +69,74 @@ float PointVisibility(float3 fromLight)
     return cubeDepth.SampleCmpLevelZero(shadowSampler, fromLight, depth - 0.00001f);
 }
 
-float3 DirectLight(float3 n, float3 toEye, float3 toLight, float3 diffuse, float3 specular)
+float3 Ambient(Surface s)
 {
-    float cosine = saturate(dot(n, toLight));
-    float highlight = pow(saturate(dot(toEye, reflect(-toLight, n))), 32.0f);
-    return cosine > 0.0f ? diffuse * cosine + specular * highlight : 0.0f;
+    float3 f = s.f0 + (max(1 - s.rough, s.f0) - s.f0) * pow(1 - s.nv, 5);
+    float3 diffuse = (1 - f) * (1 - s.metal) * s.color;
+    // The cosine-weighted convolution already includes division by pi.
+    diffuse *= irradiance.SampleLevel(environmentSampler, s.n, 0).rgb;
+    float3 r = reflect(-s.v, s.n);
+    uint size, height, levels;
+    prefiltered.GetDimensions(0, size, height, levels);
+    float3 specular = prefiltered.SampleLevel(environmentSampler, r, s.rough * (levels - 1)).rgb;
+    float2 split = brdfLut.SampleLevel(environmentSampler, float2(s.nv, s.rough), 0).rg;
+    return diffuse + specular * (s.f0 * split.x + split.y);
 }
+
+float3 Direct(Surface s, LitVertex input)
+{
+    bool shadowed = shadows && receivesShadow;
+    float visibility = shadowed ? SunVisibility(input.vLightSpacePosition) : 1;
+    float3 light = CookTorrance(s, -dirLight.dir) * dirLight.color * dirLight.intensity * visibility;
+
+    for (uint i = 0; i < pointLightCount; ++i) {
+        PointLight source = pointLights[i];
+        float3 delta = source.pos - input.vPosition;
+        float d2 = dot(delta, delta);
+        float3 l = delta * rsqrt(max(d2, 1e-8));
+        float visible = shadowed && i == 0 ? PointVisibility(-delta) : 1;
+        light += CookTorrance(s, l) * source.color * source.intensity * Attenuation(d2, source.range) * visible;
+    }
+    for (uint j = 0; j < spotLightCount; ++j) {
+        SpotLight spot = spotLights[j];
+        float3 delta = spot.pos - input.vPosition;
+        float d2 = dot(delta, delta);
+        float3 l = delta * rsqrt(max(d2, 1e-8));
+        float cone = smoothstep(spot.outerCos, spot.innerCos, dot(-l, spot.dir));
+        light += CookTorrance(s, l) * spot.color * spot.intensity * Attenuation(d2, spot.range) * cone;
+    }
+    return light;
+}
+
+bool Has(uint slot) { return (maps & (1u << slot)) != 0; }
 
 float4 PShader(LitVertex input) : SV_TARGET
 {
-    float3 tangentNormal = normal.Sample(normalSample, input.vTexCoord).xyz * 2.0f - 1.0f;
-    float3 n = normalize(mul(tangentNormal, input.tbn));
-    float3 light = dirLight.ambient;
-    bool shadowed = shadows && receivesShadow;
-    light += (shadowed ? SunVisibility(input.vLightSpacePosition) : 1.0f)
-           * DirectLight(n, input.viewDir, -dirLight.dir, dirLight.diffuse, dirLight.specular);
+    float2 uv = input.vTexCoord;
+    float4 base = float4(baseColor, opacity);
+    if (Has(0)) base *= baseMap.Sample(materialSampler, uv);
+    if (Has(12)) base.a *= opacityMap.Sample(materialSampler, uv).r;
 
-    for (uint i = 0; i < pointLightCount; ++i)
-    {
-        PointLight source = pointLights[i];
-        float3 delta = source.pos - input.vPosition;
-        float d = max(length(delta), 0.00001f);
-        float attenuation = 1.0f / (1.0f + d * source.attenuationLinC + d * d * source.attenuationExpC);
-        // The scene allocates a shadow cube for the first point light.
-        float visibility = shadowed && i == 0 ? PointVisibility(-delta) : 1.0f;
-        float3 direct = DirectLight(n, input.viewDir, delta / d, source.diffuse, source.specular);
-        light += attenuation * (source.ambient + visibility * direct);
-    }
+    float3 orm = float3(ao, roughness, metallic);
+    if (Has(2)) orm = ormMap.Sample(materialSampler, uv).rgb;
+    if (Has(9)) orm.b = metalMap.Sample(materialSampler, uv).r;
+    if (Has(10)) orm.g = roughMap.Sample(materialSampler, uv).r;
+    if (Has(11)) orm.r = aoMap.Sample(materialSampler, uv).r;
 
-    return albedo.Sample(albedoSample, input.vTexCoord) * tint * float4(light, 1);
+    float3 tangentNormal = float3(0, 0, 1);
+    if (Has(1)) tangentNormal = normalMap.Sample(materialSampler, uv).xyz * 2 - 1;
+    tangentNormal.xy *= normalStrength;
+
+    Surface s;
+    s.n = normalize(mul(tangentNormal, input.tbn));
+    s.v = normalize(cameraPosition - input.vPosition);
+    s.nv = clamp(dot(s.n, s.v), 0.0001, 1);
+    s.color = saturate(base.rgb);
+    s.metal = saturate(orm.b);
+    s.rough = clamp(orm.g, 0.045, 1);
+    s.f0 = lerp(0.04, s.color, s.metal);
+    float3 emission = emissive;
+    if (Has(3)) emission += emissionMap.Sample(materialSampler, uv).rgb;
+    float3 color = Direct(s, input) + iblStrength * saturate(orm.r) * Ambient(s);
+    return float4(color + emission * emissiveStrength, saturate(base.a));
 }

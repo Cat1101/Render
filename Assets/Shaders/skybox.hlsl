@@ -30,5 +30,5 @@ VertexOut VS(VertexIn vin)
 
 float4 PS(VertexOut pin) : SV_Target
 {
-    return float4(pow(saturate(cubemap.Sample(cubemapSample, pin.vPosition).rgb), 2.2f), 1);
+    return float4(cubemap.SampleLevel(cubemapSample, pin.vPosition, 0).rgb, 1);
 }

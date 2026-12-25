@@ -48,6 +48,12 @@ RenderStates::RenderStates(ID3D11Device* device) {
     sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     ThrowIfFailed(device->CreateSamplerState(&sampler, linear.GetAddressOf()), "Screen sampler");
+
+    sampler.Filter = D3D11_FILTER_ANISOTROPIC;
+    sampler.AddressU = sampler.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+    sampler.MaxLOD = D3D11_FLOAT32_MAX;
+    sampler.MaxAnisotropy = 16;
+    ThrowIfFailed(device->CreateSamplerState(&sampler, material.GetAddressOf()), "Material sampler");
 }
 
 void RenderStates::Apply(ID3D11DeviceContext* context, Pipeline pass) const {
@@ -60,6 +66,9 @@ void RenderStates::Apply(ID3D11DeviceContext* context, Pipeline pass) const {
                                     (sky || transparent ? readOnly.Get() : nullptr), 0);
     context->OMSetBlendState(transparent ? alpha.Get() : nullptr, nullptr, 0xffffffff);
     context->PSSetSamplers(7, 1, comparison.GetAddressOf());
+    if (pass == Pipeline::Opaque || transparent) {
+        context->PSSetSamplers(0, 1, material.GetAddressOf());
+    }
     if (screen) {
         context->PSSetSamplers(0, 1, linear.GetAddressOf());
     }

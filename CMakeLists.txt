@@ -18,6 +18,7 @@ add_library(RenderCore STATIC
     Render/Src/Material.cpp
     Render/Src/DepthBuffer.cpp
     Render/Src/DepthPrePass.cpp
+    Render/Src/LightCullingPass.cpp
     Render/Src/GpuTimer.cpp
     Render/Src/RenderTarget.cpp
     Render/Src/RenderStates.cpp
@@ -40,7 +41,7 @@ endif()
 
 set(shaders
     shaders1.hlsl hs.hlsl ShadowTesselation.hlsl shadow_render.hlsl skybox.hlsl
-    Environment.hlsl PBR.hlsli CommonBuffers.hlsli Lighting.hlsli Terrain.hlsli PostProcess.hlsl
+    LightCulling.hlsl Environment.hlsl PBR.hlsli CommonBuffers.hlsli Lighting.hlsli Terrain.hlsli PostProcess.hlsl
 )
 set(scene_files
     plane.obj unt.obj skybox.obj skybox.dds

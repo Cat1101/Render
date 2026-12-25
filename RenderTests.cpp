@@ -285,6 +285,87 @@ namespace {
                times[0][times[0].size() / 2], times[1][times[1].size() / 2]);
     }
 
+    void InspectTiles(GraphicsDevice& graphics, const LightGrid& grid, bool overflow) {
+        ComPtr<ID3D11Resource> source;
+        grid.tiles.SRV()->GetResource(source.GetAddressOf());
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = grid.columns * grid.rows * sizeof(TileData);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Buffer> copy;
+        ThrowIfFailed(graphics.GetDevice()->CreateBuffer(&desc, nullptr, copy.GetAddressOf()), "Grid staging");
+        auto* gpu = graphics.GetContext();
+        gpu->CopyResource(copy.Get(), source.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        ThrowIfFailed(gpu->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Read light grid");
+        const auto* tiles = static_cast<const TileData*>(mapped.pData);
+        unsigned peak = 0, empty = 0, full = 0;
+        bool offsets = true;
+        for (UINT i = 0; i < grid.columns * grid.rows; ++i) {
+            offsets &= tiles[i].offset == i * LightGrid::MaxLights;
+            peak = (std::max)(peak, tiles[i].count);
+            empty += tiles[i].count == 0;
+            full += tiles[i].count > LightGrid::MaxLights;
+        }
+        gpu->Unmap(copy.Get(), 0);
+        printf("Grid %ux%u: empty=%u peak=%u overflow=%u\n", grid.columns, grid.rows, empty, peak, full);
+        Require(offsets && peak > 3 && empty && (full > 0) == overflow, "Invalid light grid");
+    }
+
+    void CheckForwardPlus(GraphicsDevice& graphics, ForwardRenderer& renderer, DemoScene& scene,
+                          FrameData frame, const char* label, bool benchmark = false) {
+        auto& options = renderer.options;
+        const bool previous = options.forwardPlus;
+        std::array<std::vector<double>, 2> lighting, total;
+        Pixels reference;
+        auto last = renderer.LatestGpuTime().frame;
+        for (int i = 0; i < (benchmark ? 13 : 1); ++i) {
+            for (int mode : {0, 1}) {
+                options.forwardPlus = mode != 0;
+                renderer.Render(frame);
+                auto pixels = ReadBack(graphics);
+                graphics.Present(false);
+                const auto timing = renderer.LatestGpuTime();
+                const bool tiled = mode && options.depthPrePass;
+                if (i >= 2 && timing.frame > last && timing.tiled == tiled) {
+                    lighting[mode].push_back(timing.lightingMs);
+                    total[mode].push_back(timing.milliseconds);
+                }
+                last = timing.frame;
+                if (i) continue;
+                const auto& stats = renderer.Stats();
+                Require(stats.main.tilesX == (tiled ? (graphics.GetWidth() + 15) / 16 : 0) &&
+                        stats.main.tilesY == (tiled ? (graphics.GetHeight() + 15) / 16 : 0) &&
+                        stats.secondary.tilesX == (tiled && options.preview ? 32 : 0), "Per-view dispatch");
+                if (benchmark)
+                    SaveFrame(pixels, graphics.GetWidth(), graphics.GetHeight(),
+                              mode ? "forward-plus.bmp" : "forward.bmp");
+                if (!mode) reference = std::move(pixels);
+                else {
+                    auto changed = ChangedPixels(reference, pixels);
+                    printf("Forward+ %s: lights=%u changed=%zu\n", label, stats.localLights, changed);
+                    Require(changed == 0, "Forward+ differs from Forward");
+                }
+            }
+        }
+        options.forwardPlus = previous;
+        if (!benchmark) return;
+        const auto median = [](std::vector<double>& values) {
+            Require(values.size() >= 5, "Missing Forward+ timestamps");
+            std::sort(values.begin(), values.end());
+            return values[values.size() / 2];
+        };
+        printf("GPU ms: opaque incl. cull %.3f -> %.3f, frame %.3f -> %.3f\n",
+               median(lighting[0]), median(lighting[1]), median(total[0]), median(total[1]));
+        InspectTiles(graphics, renderer.MainGrid(), false);
+        scene.manyLights = false;
+        renderer.Render(scene.Frame(0));
+        Require(ChangedPixels(reference, ReadBack(graphics)) > 10000, "Extra lights have no effect");
+        graphics.Present(false);
+        scene.manyLights = true;
+    }
+
+
     void Exercise(GraphicsDevice& graphics) {
         ForwardRenderer renderer(graphics);
         DemoScene scene(graphics.GetDevice(), graphics.GetContext(), 1024, 576);
@@ -332,6 +413,28 @@ namespace {
         };
         CheckDepthViews(graphics, renderer.SampleCount());
         CheckDepthViews(graphics, 1);
+        scene.manyLights = true;
+        CheckForwardPlus(graphics, renderer, scene, scene.Frame(0), "500 lights", true);
+        Require(renderer.MainGrid().columns == 64, "Grid width");
+        options.preview = true;
+        CheckForwardPlus(graphics, renderer, scene, scene.Frame(0), "two views");
+        options.preview = false;
+        options.depthPrePass = false;
+        CheckForwardPlus(graphics, renderer, scene, scene.Frame(0), "no prepass");
+        options.depthPrePass = true;
+        std::vector<PointLightShaderData> dense(150, {{0, 2, 0}, 16, {0.1f, 0.3f, 1}, 0.01f});
+        auto crowded = scene.Frame(0);
+        crowded.extraPoints = dense;
+        CheckForwardPlus(graphics, renderer, scene, crowded, "overflow");
+        InspectTiles(graphics, renderer.MainGrid(), true);
+        scene.manyLights = false;
+        std::vector<SpotLight> cones(10, scene.headlights[0]);
+        auto beams = scene.Frame(0);
+        beams.spots = cones;
+        CheckForwardPlus(graphics, renderer, scene, beams, "10 spots");
+        options.direct = false;
+        CheckForwardPlus(graphics, renderer, scene, scene.Frame(0), "no lights");
+        options.direct = true;
         CheckPrepass(graphics, renderer, scene, "terrain", true, true);
         compare("base");
         options.preview = true;
@@ -498,6 +601,15 @@ namespace {
         renderer.Resize();
         scene.Resize(480, 720);
         CheckPrepass(graphics, renderer, scene, "portrait 1x");
+        graphics.Resize(487, 723);
+        renderer.Resize();
+        scene.Resize(487, 723);
+        scene.manyLights = true;
+        CheckForwardPlus(graphics, renderer, scene, scene.Frame(0), "partial tiles 1x");
+        scene.manyLights = false;
+        graphics.Resize(480, 720);
+        renderer.Resize();
+        scene.Resize(480, 720);
         Require(compare("portrait").size() == 480 * 720, "Resize");
         options.msaa = true;
         renderer.Resize();
@@ -509,6 +621,7 @@ namespace {
 int main() {
     try {
         CheckLayout(L"hs.hlsl", "PShader", "ps_5_0", "FrameCB", 0, sizeof(FrameCB));
+        CheckLayout(L"LightCulling.hlsl", "CullMS", "cs_5_0", "TileCB", 5, sizeof(TileCB));
         CheckLayout(L"ShadowTesselation.hlsl", "DShader", "ds_5_0", "ViewCB", 1, sizeof(ViewCB));
         CheckLayout(L"shaders1.hlsl", "VShader", "vs_5_0", "ObjectCB", 2, sizeof(ObjectCB));
         CheckLayout(L"shaders1.hlsl", "PShader", "ps_5_0", "MaterialCB", 3, sizeof(MaterialCB));

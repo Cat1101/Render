@@ -37,8 +37,6 @@ struct SpotLightShaderData {
 
 struct FrameCB {
     DirectionLightShaderData dirLight{};
-    PointLightShaderData pointLights[4]{};
-    SpotLightShaderData spotLights[4]{};
     XMFLOAT2 pointDepth{};
     unsigned pointLightCount{};
     unsigned shadows{};
@@ -46,6 +44,14 @@ struct FrameCB {
     float time{}, deltaTime{};
     unsigned spotLightCount{};
     float iblStrength{};
+};
+
+static_assert(sizeof(PointLightShaderData) == 32 && sizeof(SpotLightShaderData) == 64);
+
+struct TileCB {
+    XMFLOAT4X4 view, inverseProjection;
+    unsigned width, height, columns, samples;
+    unsigned capacity, tileSize, enabled, pad;
 };
 
 struct ViewCB {
@@ -80,7 +86,7 @@ struct MaterialCB {
 };
 struct PassCB { float exposure; unsigned toneMap, showDepth, pad; };
 
-static_assert(offsetof(FrameCB, lightMatrix) == 432 && sizeof(FrameCB) == 512);
+static_assert(offsetof(FrameCB, lightMatrix) == 48 && sizeof(FrameCB) == 128);
 static_assert(sizeof(ViewCB) == 96 && sizeof(ObjectCB) == 80);
 static_assert(offsetof(MaterialCB, maps) == 48 && sizeof(MaterialCB) == 64 && sizeof(PassCB) == 16);
 #endif

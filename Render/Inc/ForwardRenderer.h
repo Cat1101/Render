@@ -2,11 +2,14 @@
 #include "ShadowPass.h"
 #include "DepthPrePass.h"
 #include "GpuTimer.h"
+#include "LightManager.h"
+#include "LightCullingPass.h"
 #include "Skybox.h"
 #include "Lights/DirectionLight.h"
 #include "Lights/SpotLight.h"
 
 struct RenderOptions {
+    bool forwardPlus = true;
     bool depthPrePass = true;
     bool culling = true;
     bool direct = true;
@@ -49,6 +52,7 @@ struct FrameData {
     Camera& secondary;
     Skybox& sky;
     float time, delta;
+    std::span<const PointLightShaderData> extraPoints{};
 };
 
 class ForwardRenderer {
@@ -59,6 +63,7 @@ public:
     RenderOptions options;
     const RenderStats& Stats() const { return context.stats; }
     GpuTime LatestGpuTime() { return timer.Poll(context.gpu); }
+    const LightGrid& MainGrid() const { return context.resources.main.grid; }
     UINT SampleCount() const { return samples; }
 
 private:
@@ -68,6 +73,8 @@ private:
     UINT samples;
     RenderContext context;
     GpuTimer timer;
+    LightManager lights;
+    LightCullingPass lightCulling;
     ShadowPass shadows;
     DepthPrePass depthPrePass;
     OpaquePass opaque;

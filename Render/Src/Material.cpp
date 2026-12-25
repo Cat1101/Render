@@ -36,10 +36,10 @@ MaterialCB Material::Bind(ID3D11DeviceContext* context, RenderPassType pass) con
         bind(1, normal);
         bind(2, orm);
         bind(3, emissive);
-        bind(9, metallic);
-        bind(10, roughness);
-        bind(11, ao);
-        bind(12, opacity);
+        bind(14, metallic);
+        bind(15, roughness);
+        bind(16, ao);
+        bind(17, opacity);
     }
     if (auto* tess = dynamic_cast<TesselationShaderProgram*>(&shader)) {
         if (!displacement || !terrainNormal) {

@@ -26,6 +26,7 @@ struct PassStats {
 };
 
 struct ViewStats {
+    unsigned tilesX = 0, tilesY = 0;
     PassStats depth, opaque, transparent, sky;
     PassStats Total() const {
         auto result = opaque;
@@ -40,6 +41,7 @@ struct ViewStats {
 };
 
 struct RenderStats {
+    unsigned localLights = 0;
     ViewStats main, secondary;
     PassStats sun, toneMap, ui;
     std::array<PassStats, 6> cube;

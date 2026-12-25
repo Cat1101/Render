@@ -26,8 +26,6 @@ struct SpotLight {
 cbuffer FrameCB : register(b0)
 {
     DirLight dirLight;
-    PointLight pointLights[4];
-    SpotLight spotLights[4];
     float2 pointDepth;
     uint pointLightCount;
     uint shadows;
@@ -74,4 +72,20 @@ cbuffer PassCB : register(b4)
     uint toneMap;
     uint showDepth;
     uint passPadding;
+};
+
+StructuredBuffer<PointLight> pointLights : register(t9);
+StructuredBuffer<SpotLight> spotLights : register(t10);
+
+cbuffer TileCB : register(b5)
+{
+    float4x4 tileView;
+    float4x4 inverseProjection;
+    uint2 viewportSize;
+    uint tileColumns;
+    uint sampleCount;
+    uint tileCapacity;
+    uint tileSize;
+    uint useTiles;
+    uint tilePadding;
 };

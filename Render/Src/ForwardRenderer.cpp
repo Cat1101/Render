@@ -16,7 +16,8 @@ namespace {
 
 ForwardRenderer::ForwardRenderer(GraphicsDevice& graphics)
     : graphics(graphics), samples(ChooseSamples(graphics.GetDevice(), options.msaa)),
-      context(graphics, samples), timer(graphics.GetDevice()), toneMap(graphics) {}
+      context(graphics, samples), timer(graphics.GetDevice()), lights(graphics.GetDevice()),
+      lightCulling(graphics.GetDevice()), toneMap(graphics) {}
 
 void ForwardRenderer::Resize() {
     context.UnbindInputs();
@@ -58,7 +59,19 @@ void ForwardRenderer::RenderView(Camera& camera, const FrameData& frame, ViewTar
         target.depth.Clear(context.gpu);
     }
     target.color.ClearColor(context.gpu);
+    const bool main = &target == &context.resources.main;
+    if (main) timer.BeginLighting(context.gpu);
+    if (options.forwardPlus && options.depthPrePass) {
+        lightCulling.Execute(context, view, target);
+        stats.tilesX = target.grid.columns;
+        stats.tilesY = target.grid.rows;
+    } else {
+        lightCulling.UseForward(context.gpu);
+    }
     opaque.Execute(context, stats.opaque, options.depthPrePass);
+    if (main) timer.EndLighting(context.gpu);
+    // Opaque depth cannot bound lights affecting glass.
+    lightCulling.UseForward(context.gpu);
     if (options.sky) skybox.Execute(context, frame.sky, stats.sky);
     if (options.transparency) transparent.Execute(context, stats.transparent);
     target.color.Resolve(context.gpu);
@@ -113,23 +126,19 @@ void ForwardRenderer::Render(const FrameData& frame) {
     data.deltaTime = frame.delta;
     data.dirLight = frame.sun.GetLightShaderData();
     data.lightMatrix = frame.sun.GetViewProjectionMatrix();
-    data.pointLights[0] = frame.point.GetLightShaderData();
-    data.pointLightCount = options.direct ? 1 : 0;
     if (!options.direct) data.dirLight.intensity = 0;
-    if (options.direct && options.headlights) {
-        if (frame.spots.size() > std::size(data.spotLights))
-            throw std::length_error("Too many spotlights");
-        for (const auto& spot : frame.spots)
-            data.spotLights[data.spotLightCount++] = spot.GetLightShaderData();
-    }
+    lights.UpdateGPU(context.gpu, data, frame.point, frame.extraPoints, frame.spots,
+                     options.direct, options.headlights);
+    context.stats.localLights = data.pointLightCount + data.spotLightCount;
     data.iblStrength = options.ibl ? 1.0f : 0.0f;
     const auto& projection = frame.point.GetShadowProjection();
     data.pointDepth = {projection._33, projection._43};
     data.shadows = options.shadows;
-    timer.Begin(context.gpu, options.depthPrePass);
+    timer.Begin(context.gpu, options.depthPrePass, options.forwardPlus && options.depthPrePass);
     context.frame.SetData(context.gpu, data);
 
     if (options.shadows) shadows.Execute(context, data.lightMatrix, frame.point, frame.objects, options.culling);
+    lights.Bind(context.gpu);
     frame.sky.Environment().Bind();
     if (options.preview) RenderView(frame.secondary, frame, context.resources.secondary, context.stats.secondary);
     RenderView(frame.main, frame, context.resources.main, context.stats.main);

@@ -8,10 +8,13 @@ Texture2D emissionMap : register(t3);
 TextureCube irradiance : register(t4);
 TextureCube prefiltered : register(t5);
 Texture2D brdfLut : register(t6);
-Texture2D metalMap : register(t9);
-Texture2D roughMap : register(t10);
-Texture2D aoMap : register(t11);
-Texture2D opacityMap : register(t12);
+Texture2D metalMap : register(t14);
+Texture2D roughMap : register(t15);
+Texture2D aoMap : register(t16);
+Texture2D opacityMap : register(t17);
+
+StructuredBuffer<uint2> lightGrid : register(t11);
+StructuredBuffer<uint> lightIndices : register(t12);
 
 SamplerState materialSampler : register(s0);
 SamplerState environmentSampler : register(s4);
@@ -89,21 +92,35 @@ float3 Direct(Surface s, LitVertex input)
     float visibility = shadowed ? SunVisibility(input.vLightSpacePosition) : 1;
     float3 light = CookTorrance(s, -dirLight.dir) * dirLight.color * dirLight.intensity * visibility;
 
-    for (uint i = 0; i < pointLightCount; ++i) {
-        PointLight source = pointLights[i];
-        float3 delta = source.pos - input.vPosition;
-        float d2 = dot(delta, delta);
-        float3 l = delta * rsqrt(max(d2, 1e-8));
-        float visible = shadowed && i == 0 ? PointVisibility(-delta) : 1;
-        light += CookTorrance(s, l) * source.color * source.intensity * Attenuation(d2, source.range) * visible;
+    uint total = pointLightCount + spotLightCount;
+    uint2 list = 0;
+    if (useTiles) {
+        uint2 tile = uint2(input.vCameraPosition.xy) / tileSize;
+        list = lightGrid[tile.y * tileColumns + tile.x];
     }
-    for (uint j = 0; j < spotLightCount; ++j) {
-        SpotLight spot = spotLights[j];
-        float3 delta = spot.pos - input.vPosition;
-        float d2 = dot(delta, delta);
-        float3 l = delta * rsqrt(max(d2, 1e-8));
-        float cone = smoothstep(spot.outerCos, spot.innerCos, dot(-l, spot.dir));
-        light += CookTorrance(s, l) * spot.color * spot.intensity * Attenuation(d2, spot.range) * cone;
+    bool tiled = useTiles && list.y <= tileCapacity;
+    uint count = tiled ? list.y : total;
+    [loop]
+    for (uint k = 0; k < count; ++k) {
+        uint i = k;
+        [branch] if (tiled) i = lightIndices[list.x + k];
+        if (i < pointLightCount) {
+            PointLight source = pointLights[i];
+            float3 delta = source.pos - input.vPosition;
+            float d2 = dot(delta, delta);
+            if (d2 >= source.range * source.range) continue;
+            float3 l = delta * rsqrt(max(d2, 1e-8));
+            float visible = shadowed && i == 0 ? PointVisibility(-delta) : 1;
+            light += CookTorrance(s, l) * source.color * source.intensity * Attenuation(d2, source.range) * visible;
+        } else {
+            SpotLight spot = spotLights[i - pointLightCount];
+            float3 delta = spot.pos - input.vPosition;
+            float d2 = dot(delta, delta);
+            if (d2 >= spot.range * spot.range) continue;
+            float3 l = delta * rsqrt(max(d2, 1e-8));
+            float cone = smoothstep(spot.outerCos, spot.innerCos, dot(-l, spot.dir));
+            light += CookTorrance(s, l) * spot.color * spot.intensity * Attenuation(d2, spot.range) * cone;
+        }
     }
     return light;
 }
@@ -115,13 +132,13 @@ float4 PShader(LitVertex input) : SV_TARGET
     float2 uv = input.vTexCoord;
     float4 base = float4(baseColor, opacity);
     if (Has(0)) base *= baseMap.Sample(materialSampler, uv);
-    if (Has(12)) base.a *= opacityMap.Sample(materialSampler, uv).r;
+    if (Has(17)) base.a *= opacityMap.Sample(materialSampler, uv).r;
 
     float3 orm = float3(ao, roughness, metallic);
     if (Has(2)) orm = ormMap.Sample(materialSampler, uv).rgb;
-    if (Has(9)) orm.b = metalMap.Sample(materialSampler, uv).r;
-    if (Has(10)) orm.g = roughMap.Sample(materialSampler, uv).r;
-    if (Has(11)) orm.r = aoMap.Sample(materialSampler, uv).r;
+    if (Has(14)) orm.b = metalMap.Sample(materialSampler, uv).r;
+    if (Has(15)) orm.g = roughMap.Sample(materialSampler, uv).r;
+    if (Has(16)) orm.r = aoMap.Sample(materialSampler, uv).r;
 
     float3 tangentNormal = float3(0, 0, 1);
     if (Has(1)) tangentNormal = normalMap.Sample(materialSampler, uv).xyz * 2 - 1;

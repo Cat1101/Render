@@ -5,13 +5,15 @@
 #include "RenderQueue.h"
 #include "ConstantBuffer.h"
 #include "Camera.h"
+#include "LightGrid.h"
 
 struct ViewTarget {
     RenderTarget color;
     DepthBuffer depth;
+    LightGrid grid;
     ViewTarget(ID3D11Device* device, UINT width, UINT height, UINT samples)
         : color(device, width, height, samples),
-          depth(device, width, height, DepthBuffer::Type::Scene, samples) {}
+          depth(device, width, height, DepthBuffer::Type::Scene, samples), grid(device, width, height, samples) {}
 };
 
 struct FrameResources {
@@ -39,5 +41,6 @@ struct RenderContext {
     RenderContext(GraphicsDevice& graphics, UINT samples);
     void BindBuffers();
     void Draw(const DrawList& list, PassStats& stats, RenderPassType passType = RenderPassType::Forward);
+    void UnbindCompute();
     void UnbindInputs();
 };

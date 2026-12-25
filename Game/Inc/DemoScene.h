@@ -15,6 +15,8 @@ struct DemoScene {
     DirectionLight gridSun;
     PointLight gridPoint;
     bool grid = false;
+    bool manyLights = false;
+    std::vector<PointLightShaderData> extraPoints;
     float time = 0.0f;
 
     TesselationShaderProgram terrainShader;
@@ -74,6 +76,15 @@ struct DemoScene {
             headlights[i].SetColor({0.78f, 0.9f, 1}, 32);
         }
 
+        // 497 points plus the primary point and two headlights.
+        constexpr XMFLOAT3 colors[] = {{1, 0.1f, 0.04f}, {0.03f, 0.3f, 1}, {0.12f, 1, 0.24f}};
+        for (int i = 0; i < 497; ++i) {
+            const float x = (i % 23 - 11) * 0.43f;
+            const float z = (i / 23 - 10.5f) * 0.45f;
+            const float y = 0.28f + 0.35f * std::sin(i * 1.4f);
+            extraPoints.push_back({{x, y, z}, 1.25f, colors[(i / 4 + i / 92) % 3], 0.8f});
+        }
+
         ground.properties.roughness = 0.86f;
         brick.properties.roughness = 0.67f;
         glass.properties.baseColor = {0.06f, 0.44f, 0.66f};
@@ -130,7 +141,8 @@ struct DemoScene {
         }
         const auto rotation = XMMatrixRotationY(XMConvertToRadians(time * 15));
         objects.front().SetWorld(rotation * XMMatrixScaling(1, 1, 1.25f));
-        return {objects, dirLight, pointLight, headlights, camera, secondary, skybox, time, dt};
+        return {objects, dirLight, pointLight, headlights, camera, secondary, skybox, time, dt,
+                manyLights ? std::span<const PointLightShaderData>(extraPoints) : std::span<const PointLightShaderData>{}};
     }
 
     bool Toggle(int key, bool& value) {

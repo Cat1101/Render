@@ -26,6 +26,7 @@ public:
 
     DirectionLightShaderData GetLightShaderData();
 
+    XMFLOAT4X4 GetViewProjectionMatrix() const;
     XMFLOAT4X4 GetViewMatrix();
     XMFLOAT4X4 GetProjectionMatrix();
 };

@@ -1,46 +1,59 @@
 #include "Render/Inc/ShaderProgram.h"
-//
-// Created by kotk4 on 28.08.2024.
-//
+#include "Render/Inc/DxUtils.h"
+#include <filesystem>
 
-ShaderProgram::ShaderProgram(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR pFileName,
-                             LPCSTR vEntryPoint, LPCSTR pEntryPoint)
+ComPtr<ID3DBlob> ShaderProgram::CompileShader(LPCWSTR fileName, LPCSTR entryPoint, LPCSTR profile)
 {
-    HRESULT h;
-    h = D3DCompileFromFile(pFileName, NULL, NULL, vEntryPoint,
-                       "vs_5_0", 0, 0, &VS, NULL);
-    D3DCompileFromFile(pFileName, NULL, NULL, pEntryPoint,
-                       "ps_5_0", 0, 0, &PS, NULL);
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3DBlob> diagnostics;
+    const HRESULT result = D3DCompileFromFile(
+        fileName, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, entryPoint, profile,
+        0, 0, code.GetAddressOf(), diagnostics.GetAddressOf()
+    );
 
-    dev->CreateVertexShader(VS->GetBufferPointer(), VS->GetBufferSize(),
-                            NULL, &pVS);
-    dev->CreatePixelShader(PS->GetBufferPointer(), PS->GetBufferSize(),
-                           NULL, &pPS);
+    const char* message = diagnostics ? static_cast<const char*>(diagnostics->GetBufferPointer()) : "";
+    if (diagnostics) {
+        OutputDebugStringA(message);
+    }
+    if (FAILED(result)) {
+        const auto path = std::filesystem::path(fileName).string();
+        ThrowIfFailed(result, std::format("D3DCompileFromFile ({} / {} / {})\n{}",
+                                          path, entryPoint, profile, message));
+    }
+    return code;
 }
 
-ShaderProgram::~ShaderProgram()
+ShaderProgram::ShaderProgram(ID3D11Device* dev, ID3D11DeviceContext*,
+                             LPCWSTR fileName, LPCSTR vEntryPoint, LPCSTR pEntryPoint)
 {
-    VS->Release();
-    PS->Release();
+    m_vertexCode = CompileShader(fileName, vEntryPoint, "vs_5_0");
 
-    pVS->Release();
-    pPS->Release();
+    ThrowIfFailed(dev->CreateVertexShader(m_vertexCode->GetBufferPointer(),
+                                          m_vertexCode->GetBufferSize(), nullptr,
+                                          m_vertexShader.GetAddressOf()), "CreateVertexShader");
+    if (pEntryPoint) {
+        const auto pixelCode = CompileShader(fileName, pEntryPoint, "ps_5_0");
+        ThrowIfFailed(dev->CreatePixelShader(pixelCode->GetBufferPointer(),
+                                             pixelCode->GetBufferSize(), nullptr,
+                                             m_pixelShader.GetAddressOf()), "CreatePixelShader");
+    }
 }
 
 void ShaderProgram::ActivateShader(ID3D11DeviceContext* devcon)
 {
-    devcon->IASetInputLayout(pLayout);
-
-    devcon->HSSetShader(NULL, NULL, 0);
-    devcon->DSSetShader(NULL, NULL, 0);
-    devcon->VSSetShader(pVS, 0, 0);
-    devcon->PSSetShader(pPS, 0, 0);
+    devcon->IASetInputLayout(m_layout.Get());
+    devcon->HSSetShader(nullptr, nullptr, 0);
+    devcon->DSSetShader(nullptr, nullptr, 0);
+    devcon->VSSetShader(m_vertexShader.Get(), nullptr, 0);
+    devcon->PSSetShader(m_pixelShader.Get(), nullptr, 0);
 }
 
-void ShaderProgram::SetInputLayout(ID3D11Device* dev, ID3D11DeviceContext* devcon, D3D11_INPUT_ELEMENT_DESC* ied, UINT numElements)
+void ShaderProgram::SetInputLayout(ID3D11Device* dev, ID3D11DeviceContext*,
+                                   D3D11_INPUT_ELEMENT_DESC* ied, UINT numElements)
 {
-    dev->CreateInputLayout(ied, numElements, VS->GetBufferPointer(),
-                           VS->GetBufferSize(), &pLayout);
+    ThrowIfFailed(dev->CreateInputLayout(ied, numElements, m_vertexCode->GetBufferPointer(),
+                                         m_vertexCode->GetBufferSize(),
+                                         m_layout.ReleaseAndGetAddressOf()), "CreateInputLayout");
 }
 
 void ShaderProgram::BindTexture(ID3D11DeviceContext* devcon, Texture* texture) {
@@ -70,4 +83,3 @@ void ShaderProgram::VSSetConstantBuffer(ID3D11DeviceContext *devcon, UINT slot, 
 void ShaderProgram::PSSetConstantBuffer(ID3D11DeviceContext *devcon, UINT slot, ID3D11Buffer *pBuffer) {
     devcon->PSSetConstantBuffers(slot, 1, &pBuffer);
 }
-

@@ -21,7 +21,7 @@ private:
     float m_speed = 1.8f;
 
 public:
-    FirstPlayerController(Camera* camera);
+    FirstPlayerController(Camera* camera, XMFLOAT3 position, XMFLOAT3 direction);
 
     void Update(float dt);
 };

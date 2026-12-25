@@ -43,3 +43,7 @@ XMFLOAT3 Camera::GetCameraDirection() {
     return m_direction;
 }
 
+void Camera::SetAspectRatio(float aspectRatio) {
+    m_aspectRatio = aspectRatio;
+    CalculateCameraMatrix();
+}

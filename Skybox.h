@@ -5,23 +5,25 @@
 #ifndef RENDER_SKYBOX_H
 #define RENDER_SKYBOX_H
 
+#include <memory>
+#include "Render/Inc/DxUtils.h"
 #include "Render/Inc/UnlitDefaultMaterial.h"
 #include "Render/Inc/DDSTexture.h"
 #include "ObjLoader.h"
 
 class Skybox{
 private:
-    UnlitDefaultMaterial* m_material;
-    ID3D11RasterizerState* m_rasterizerState;
-    ID3D11DepthStencilState* m_depthStencilState;
-
-    ID3D11Buffer* m_pVBuffer;
-    ID3D11Buffer* m_pIBuffer;
+    ShaderProgram m_shader;
+    DDSTexture m_texture;
+    std::unique_ptr<UnlitDefaultMaterial> m_material;
+    ComPtr<ID3D11RasterizerState> m_rasterizerState;
+    ComPtr<ID3D11DepthStencilState> m_depthStencilState;
+    ComPtr<ID3D11Buffer> m_pVBuffer;
+    ComPtr<ID3D11Buffer> m_pIBuffer;
+    UINT m_indexCount = 0;
 
 public:
     Skybox(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR textureFileName);
-
-    ~Skybox();
 
     void Render(ID3D11DeviceContext* devcon, Camera* camera);
 };

@@ -20,23 +20,24 @@ using namespace DirectX;
 
 class DefaultMaterial{
 private:
-    ConstantBuffer<DefaultUnlitVertexCB>* m_transformCBuffer{};
-    ConstantBuffer<DefaultLightingCB>* m_lightCBuffer{};
+    ConstantBuffer<DefaultLitVertexCB> m_transformCBuffer;
+    ConstantBuffer<DefaultLightingCB> m_lightCBuffer;
 
+    // The caller owns the textures and shader for the lifetime of the material.
     std::vector<Texture*> m_textures;
 
-    DirectionLight* m_dirLightSource;
+    DirectionLight* m_dirLightSource = nullptr;
     std::vector<PointLight*> m_pointLightsSource;
+
 protected:
     virtual void BindTextures();
-    void UnbindTextures();
 
     ID3D11DeviceContext* m_devcon;
     ShaderProgram* m_shader;
 public:
     DefaultMaterial(ID3D11Device* dev, ID3D11DeviceContext* devcon, ShaderProgram* pShader, UINT texCount,
                     Texture** ppTextures);
-    ~DefaultMaterial();
+    virtual ~DefaultMaterial() = default;
 
     void Render(Camera* camera, XMFLOAT4X4 modelTransform);
 

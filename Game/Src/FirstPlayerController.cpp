@@ -3,11 +3,10 @@
 // Created by kotk4 on 02.09.2024.
 //
 
-FirstPlayerController::FirstPlayerController(Camera* camera) {
-    m_camera = camera;
-
-    m_position = XMFLOAT3(0.0f, 0.0f, -1.0f);
-    m_direction = XMFLOAT3(0.0f, 0.0f, 1.0f);
+FirstPlayerController::FirstPlayerController(Camera* camera, XMFLOAT3 position, XMFLOAT3 direction)
+    : m_camera(camera), m_position(position) {
+    XMStoreFloat3(&m_direction, XMVector3Normalize(XMLoadFloat3(&direction)));
+    m_camera->SetTransform(m_position, m_direction);
 }
 
 void FirstPlayerController::Update(float dt) {

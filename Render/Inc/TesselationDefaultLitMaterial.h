@@ -14,13 +14,12 @@ private:
     std::vector<Texture*> m_domainTextures;
 protected:
     void BindTextures() override;
-    void UnbindDomainTextures();
 public:
     TesselationDefaultLitMaterial(ID3D11Device* dev, ID3D11DeviceContext* devcon, TesselationShaderProgram* pShader,
                                   UINT texCount, Texture** ppTextures, UINT domainTexCount,
                                   Texture** ppDomainTextures);
 
-    ~TesselationDefaultLitMaterial();
+    ~TesselationDefaultLitMaterial() override = default;
 };
 
 #endif //RENDER_TESSELATIONDEFAULTLITMATERIAL_H

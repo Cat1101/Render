@@ -1,19 +1,14 @@
-cbuffer cbPerFrame
+cbuffer cbPerObject : register(b0)
 {
     float4x4 cameraMatrix;
     float4x4 modelMatrix;
+    float4x4 lightMatrix;
     float3 viewDir;
+    float padding;
 };
 
 TextureCube cubemap;
 SamplerState cubemapSample : register(s0);
-
-SamplerState samTriLinearSam
-{
-    Filter = MIN_MAG_MIP_LINEAR;
-    AddressU = Wrap;
-    AddressV = Wrap;
-};
 
 struct VertexIn
 {
@@ -32,9 +27,9 @@ VertexOut VS(VertexIn vin)
 {
     VertexOut vout;
 
-    vout.vCameraPosition = mul(cameraMatrix, float4(vin.vPosition.xyz, 1.0f)).xyww;
+    vout.vCameraPosition = mul(cameraMatrix, float4(vin.vPosition.xyz, 0.0f)).xyww;
 
-    vout.vPosition = vin.vPosition;
+    vout.vPosition = vin.vPosition.xyz;
     vout.vTexCoord = vin.vTexCoord;
 
     return vout;
@@ -42,5 +37,5 @@ VertexOut VS(VertexIn vin)
 
 float4 PS(VertexOut pin) : SV_Target
 {
-    return cubemap.Sample(samTriLinearSam, pin.vPosition);
+    return cubemap.Sample(cubemapSample, pin.vPosition);
 }

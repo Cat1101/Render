@@ -1,0 +1,19 @@
+#pragma once
+
+#include <array>
+#include <d3d11.h>
+#include "DxUtils.h"
+
+class ShadowRenderTarget {
+public:
+    enum class Type { Directional, Cube };
+
+    ShadowRenderTarget(ID3D11Device* device, UINT size, Type type);
+    void BindAndClear(ID3D11DeviceContext* context, UINT face = 0) const;
+    ID3D11ShaderResourceView* GetShadowMap() const { return m_view.Get(); }
+
+private:
+    ComPtr<ID3D11ShaderResourceView> m_view;
+    std::array<ComPtr<ID3D11DepthStencilView>, 6> m_depthViews;
+    D3D11_VIEWPORT m_viewport{};
+};

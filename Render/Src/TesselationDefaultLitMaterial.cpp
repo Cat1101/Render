@@ -8,18 +8,9 @@ TesselationDefaultLitMaterial::TesselationDefaultLitMaterial(ID3D11Device *dev, 
                                                              Texture** ppDomainTextures) :
                                                              DefaultMaterial(dev, devcon, pShader, texCount, ppTextures)
 {
-    for(int i = 0; i < domainTexCount; i++){
+    for (UINT i = 0; i < domainTexCount; ++i) {
         m_domainTextures.push_back(*ppDomainTextures++);
     }
-}
-
-TesselationDefaultLitMaterial::~TesselationDefaultLitMaterial() {
-    UnbindDomainTextures();
-
-    for(Texture* texture : m_domainTextures){
-        delete texture;
-    }
-    m_domainTextures.clear();
 }
 
 void TesselationDefaultLitMaterial::BindTextures() {
@@ -29,15 +20,6 @@ void TesselationDefaultLitMaterial::BindTextures() {
     if(tessShader){
         for(Texture* texture : m_domainTextures){
             tessShader->BindDomainTexture(m_devcon, texture);
-        }
-    }
-}
-
-void TesselationDefaultLitMaterial::UnbindDomainTextures() {
-    auto* tessShader = dynamic_cast<TesselationShaderProgram*>(m_shader);
-    if(tessShader){
-        for(Texture* texture : m_domainTextures){
-            tessShader->UnbindDomainTexture(m_devcon, texture);
         }
     }
 }

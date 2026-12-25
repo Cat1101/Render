@@ -1,36 +1,24 @@
 #include "Render/Inc/TesselationShaderProgram.h"
-//
-// Created by kotk4 on 21.09.2024.
-//
+#include "Render/Inc/DxUtils.h"
+
 TesselationShaderProgram::TesselationShaderProgram(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR pFileName,
                                                    LPCSTR vEntryPoint, LPCSTR pEntryPoint, LPCSTR hEntryPoint,
                                                    LPCSTR dEntryPoint)
                                                    : ShaderProgram(dev, devcon, pFileName, vEntryPoint, pEntryPoint)
 {
-    D3DCompileFromFile(pFileName, NULL, NULL, hEntryPoint,
-                       "hs_5_0", 0, 0, &HS, NULL);
-    D3DCompileFromFile(pFileName, NULL, NULL, dEntryPoint,
-                       "ds_5_0", 0, 0, &DS, NULL);
+    const auto hullCode = CompileShader(pFileName, hEntryPoint, "hs_5_0");
+    const auto domainCode = CompileShader(pFileName, dEntryPoint, "ds_5_0");
 
-    dev->CreateHullShader(HS->GetBufferPointer(), HS->GetBufferSize(),
-                            NULL, &pHS);
-    dev->CreateDomainShader(DS->GetBufferPointer(), DS->GetBufferSize(),
-                           NULL, &pDS);
+    ThrowIfFailed(dev->CreateHullShader(hullCode->GetBufferPointer(), hullCode->GetBufferSize(),
+                                        nullptr, m_hullShader.GetAddressOf()), "CreateHullShader");
+    ThrowIfFailed(dev->CreateDomainShader(domainCode->GetBufferPointer(), domainCode->GetBufferSize(),
+                                          nullptr, m_domainShader.GetAddressOf()), "CreateDomainShader");
 }
 
-void TesselationShaderProgram::ActivateShader(ID3D11DeviceContext *devcon) {
+void TesselationShaderProgram::ActivateShader(ID3D11DeviceContext* devcon) {
     ShaderProgram::ActivateShader(devcon);
-
-    devcon->HSSetShader(pHS, NULL, 0);
-    devcon->DSSetShader(pDS, NULL, 0);
-}
-
-TesselationShaderProgram::~TesselationShaderProgram(){
-    HS->Release();
-    DS->Release();
-
-    pHS->Release();
-    pDS->Release();
+    devcon->HSSetShader(m_hullShader.Get(), nullptr, 0);
+    devcon->DSSetShader(m_domainShader.Get(), nullptr, 0);
 }
 
 void TesselationShaderProgram::VSSetConstantBuffer(ID3D11DeviceContext *devcon, UINT slot, ID3D11Buffer *pBuffer) {

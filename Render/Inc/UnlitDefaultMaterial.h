@@ -18,19 +18,20 @@ using namespace DirectX;
 
 class UnlitDefaultMaterial{
 private:
-    ConstantBuffer<DefaultUnlitVertexCB>* m_transformCBuffer{};
+    ConstantBuffer<DefaultLitVertexCB> m_transformCBuffer;
 
+    // The caller owns the textures and shader for the lifetime of the material.
     std::vector<Texture*> m_textures;
 protected:
     virtual void BindTextures();
-    void UnbindTextures();
 
     ID3D11DeviceContext* m_devcon;
     ShaderProgram* m_shader;
 public:
     UnlitDefaultMaterial(ID3D11Device* dev, ID3D11DeviceContext* devcon, ShaderProgram* pShader, UINT texCount,
                     Texture** ppTextures);
-    ~UnlitDefaultMaterial();
+
+    virtual ~UnlitDefaultMaterial() = default;
 
     void Render(Camera* camera, XMFLOAT4X4 modelTransform);
 };

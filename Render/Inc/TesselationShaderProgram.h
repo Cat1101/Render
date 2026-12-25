@@ -9,15 +9,12 @@
 
 class TesselationShaderProgram : public ShaderProgram{
 private:
-    ID3D11HullShader* pHS = NULL;
-    ID3D11DomainShader* pDS = NULL;
-
-    ID3D10Blob* HS = NULL;
-    ID3D10Blob* DS = NULL;
+    ComPtr<ID3D11HullShader> m_hullShader;
+    ComPtr<ID3D11DomainShader> m_domainShader;
 public:
     TesselationShaderProgram(ID3D11Device* dev, ID3D11DeviceContext* devcon,
             LPCWSTR pFileName, LPCSTR vEntryPoint, LPCSTR pEntryPoint, LPCSTR hEntryPoint, LPCSTR dEntryPoint);
-    ~TesselationShaderProgram();
+    ~TesselationShaderProgram() override = default;
 
     void ActivateShader(ID3D11DeviceContext* devcon) override;
     void VSSetConstantBuffer(ID3D11DeviceContext* devcon, UINT slot, ID3D11Buffer* pBuffer) override;

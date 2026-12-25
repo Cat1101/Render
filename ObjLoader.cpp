@@ -1,10 +1,15 @@
+#include <filesystem>
+#include <algorithm>
+#include <climits>
+#include <cstring>
 #include <sstream>
+#include "Render/Inc/DxUtils.h"
 #include "ObjLoader.h"
 //
 // Created by kotk4 on 04.09.2024.
 //
 
-void ObjLoader::Load(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR fileName,
+UINT ObjLoader::Load(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR fileName,
                      ID3D11Buffer** ppVerticesBuf, ID3D11Buffer** ppIndicesBuf)
 {
     std::vector<XMFLOAT3> rawVerticesPosition;
@@ -15,176 +20,91 @@ void ObjLoader::Load(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR fil
     std::vector<VERTEX> vertices;
     std::vector<UINT> indices;
 
-    wchar_t currentChar;
-
     std::wifstream fileIn(fileName);
+    if (!fileIn) {
+        throw std::runtime_error("Cannot open OBJ: " + std::filesystem::path(fileName).string());
+    }
 
-    while(fileIn){
-        currentChar = fileIn.get();
+    std::wstring line;
+    while (std::getline(fileIn, line)) {
+        std::wistringstream stream(line);
+        std::wstring type;
+        stream >> type;
 
-        switch(currentChar) {
-            case '#':
-                do{
-                    currentChar = fileIn.get();
-                }while(currentChar != '\n');
-                break;
-            case 'm':
-                do{
-                    currentChar = fileIn.get();
-                }while(currentChar != '\n');
-                break;
-            case 'o':
-                do{
-                    currentChar = fileIn.get();
-                }while(currentChar != '\n');
-                break;
-            case 'g':
-                do{
-                    currentChar = fileIn.get();
-                }while(currentChar != '\n');
-                break;
-            case 'u':
-                do{
-                    currentChar = fileIn.get();
-                }while(currentChar != '\n');
-                break;
-            case 's':
-                do{
-                    currentChar = fileIn.get();
-                }while(currentChar != '\n');
-                break;
-            case 'v':
-                currentChar = fileIn.get();
-
-                if(currentChar == ' '){
-                    float x, y, z;
-                    fileIn >> x >> y >> z;
-                    rawVerticesPosition.push_back(XMFLOAT3(x, y, z * -1.0f));
-                }
-                if(currentChar == 't'){
-                    float u, v;
-                    fileIn >> u >> v;
-                    v = 1 - v;
-                    rawVerticesTexCoord.push_back(XMFLOAT2(u, v));
-                }
-                if(currentChar == 'n'){
-                    float x, y, z;
-                    fileIn >> x >> y >> z;
-                    rawVerticesNormal.push_back(XMFLOAT3(x, y, z * -1.0f));
-                }
-                break;
-            case 'f':
-                currentChar = fileIn.get();
-                if (currentChar != ' ') break;
-
-                std::wstring faceStr;
-                std::wstring vertStr;
-
-                while(currentChar != '\n'){
-                    currentChar = fileIn.get();
-                    faceStr += currentChar;
+        if (type == L"v" || type == L"vn") {
+            XMFLOAT3 value{};
+            if (!(stream >> value.x >> value.y >> value.z)) {
+                throw std::runtime_error("Invalid OBJ position or normal");
+            }
+            value.z *= -1.0f;
+            auto& target = type == L"v" ? rawVerticesPosition : rawVerticesNormal;
+            target.push_back(value);
+        } else if (type == L"vt") {
+            XMFLOAT2 uv{};
+            if (!(stream >> uv.x >> uv.y)) {
+                throw std::runtime_error("Invalid OBJ texture coordinates");
+            }
+            uv.y = 1.0f - uv.y;
+            rawVerticesTexCoord.push_back(uv);
+        } else if (type == L"f") {
+            for (int i = 0; i < 3; ++i) {
+                UINT v, vt, vn;
+                wchar_t firstSlash, secondSlash;
+                if (!(stream >> v >> firstSlash >> vt >> secondSlash >> vn)
+                    || firstSlash != L'/' || secondSlash != L'/'
+                    || v == 0 || v > rawVerticesPosition.size()
+                    || vt == 0 || vt > rawVerticesTexCoord.size()
+                    || vn == 0 || vn > rawVerticesNormal.size()) {
+                    throw std::runtime_error("Invalid OBJ face in " + std::filesystem::path(fileName).string());
                 }
 
-                if(faceStr.empty()) break;
-
-                std::wstringstream faceStream(faceStr);
-
-                for(int i = 0; i < 3; i++){
-                    std::wstring vertPart;
-                    int partNum = 0;
-                    UINT v, vt, vn = 0;
-
-                    faceStream >> vertStr;
-
-                    for(int j = 0; j < vertStr.length(); j++){
-                        if(vertStr[j] != '/') vertPart += vertStr[j];
-
-                        if(vertStr[j] == '/' || j == (vertStr.length() - 1)){
-                            std::wistringstream wstringToInt(vertPart);
-
-                            if(partNum == 0){
-                                wstringToInt >> v;
-                                v--;
-                            }
-                            if(partNum == 1){
-                                if(!vertPart.empty()){
-                                    wstringToInt >> vt;
-                                    vt--;
-                                }
-                            }
-                            if(partNum == 2){
-                                wstringToInt >> vn;
-                                vn--;
-                            }
-
-                            vertPart = L"";
-                            partNum++;
-                        }
-                    }
-
-                    std::array<UINT, 3> rawVertex = {v, vt ,vn};
-                    bool check = false;
-
-                    for(int k = 0; k < rawVertices.size(); k++){
-                        if(rawVertices[k] == rawVertex){
-                            check = true;
-                            indices.push_back(k);
-                            break;
-                        }
-                    }
-
-                    if(!check){
-                        rawVertices.push_back(rawVertex);
-
-                        VERTEX vertex{};
-                        vertex.position = rawVerticesPosition[v];
-                        vertex.texCoord = rawVerticesTexCoord[vt];
-                        vertex.normal = rawVerticesNormal[vn];
-
-                        vertices.push_back(vertex);
-                        indices.push_back(vertices.size() - 1);
-                    }
+                const std::array<UINT, 3> rawVertex{v, vt, vn};
+                const auto existing = std::find(rawVertices.begin(), rawVertices.end(), rawVertex);
+                if (existing != rawVertices.end()) {
+                    indices.push_back(static_cast<UINT>(existing - rawVertices.begin()));
+                    continue;
                 }
 
-                CalculateTBN(vertices, indices);
-
-                break;
+                rawVertices.push_back(rawVertex);
+                VERTEX vertex{};
+                vertex.position = rawVerticesPosition[v - 1];
+                vertex.texCoord = rawVerticesTexCoord[vt - 1];
+                vertex.normal = rawVerticesNormal[vn - 1];
+                vertices.push_back(vertex);
+                indices.push_back(static_cast<UINT>(vertices.size() - 1));
+            }
+            CalculateTBN(vertices, indices);
         }
     }
 
-    D3D11_BUFFER_DESC vBD;
-    ZeroMemory(&vBD, sizeof(vBD));
+    if (indices.empty() || indices.size() > UINT_MAX / sizeof(UINT)
+        || vertices.size() > UINT_MAX / sizeof(VERTEX)) {
+        throw std::runtime_error("Invalid OBJ buffer size: " + std::filesystem::path(fileName).string());
+    }
 
-    vBD.Usage = D3D11_USAGE_DYNAMIC;
-    vBD.ByteWidth = vertices.size() * sizeof(VERTEX);
-    vBD.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    vBD.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    D3D11_BUFFER_DESC vertexDesc{};
+    vertexDesc.Usage = D3D11_USAGE_DYNAMIC;
+    vertexDesc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(VERTEX));
+    vertexDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    vertexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 
-    dev->CreateBuffer(&vBD, NULL, ppVerticesBuf);
+    ThrowIfFailed(dev->CreateBuffer(&vertexDesc, nullptr, ppVerticesBuf), "CreateBuffer (vertices)");
 
-    D3D11_MAPPED_SUBRESOURCE vMs;
-    devcon->Map(*ppVerticesBuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &vMs);
-    memcpy(vMs.pData, vertices.data(), vertices.size() * sizeof(VERTEX));
-    devcon->Unmap(*ppVerticesBuf, NULL);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    ThrowIfFailed(devcon->Map(*ppVerticesBuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "Map (vertices)");
+    std::memcpy(mapped.pData, vertices.data(), vertexDesc.ByteWidth);
+    devcon->Unmap(*ppVerticesBuf, 0);
 
+    D3D11_BUFFER_DESC indexDesc{};
+    indexDesc.Usage = D3D11_USAGE_DEFAULT;
+    indexDesc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(UINT));
+    indexDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
 
-    D3D11_BUFFER_DESC iBD;
-    ZeroMemory(&iBD, sizeof(D3D11_BUFFER_DESC));
-    iBD.Usage = D3D11_USAGE_DEFAULT;
-    iBD.ByteWidth = indices.size() * sizeof(UINT);
-    iBD.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    iBD.CPUAccessFlags = 0;
+    D3D11_SUBRESOURCE_DATA indexData{};
+    indexData.pSysMem = indices.data();
+    ThrowIfFailed(dev->CreateBuffer(&indexDesc, &indexData, ppIndicesBuf), "CreateBuffer (indices)");
 
-    D3D11_SUBRESOURCE_DATA InitData;
-    InitData.pSysMem = indices.data();
-    InitData.SysMemPitch = 0;
-    InitData.SysMemSlicePitch = 0;
-
-    dev->CreateBuffer(&iBD, &InitData, ppIndicesBuf);
-
-    rawVerticesPosition.clear();
-    rawVerticesTexCoord.clear();
-    rawVerticesNormal.clear();
+    return static_cast<UINT>(indices.size());
 }
 
 void ObjLoader::CalculateTBN(std::vector<VERTEX> &vertices, std::vector<UINT> &indices){

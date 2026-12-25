@@ -30,6 +30,8 @@ public:
 
     XMFLOAT4X4 GetCameraMatrix();
     XMFLOAT3 GetCameraDirection();
+
+    void SetAspectRatio(float aspectRatio);
 };
 
 #endif //RENDER_CAMERA_H

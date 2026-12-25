@@ -1,275 +1,161 @@
-#include "d3d11.h"
-#include "dxgi.h"
-#include "DirectXMath.h"
 #include "D3D.h"
-#include "Render/Inc/TesselationShaderProgram.h"
-#include "Render/Inc/DefaultMaterial.h"
+
+#include <memory>
+#include <d3d11.h>
+#include "Render/Inc/DxUtils.h"
+#include "Render/Inc/Mesh.h"
+#include "Render/Inc/ShadowPass.h"
+#include "Render/Inc/ShadowTesselationMaterial.h"
 #include "Render/Inc/TesselationDefaultLitMaterial.h"
 #include "Skybox.h"
 #include "Game/Inc/FirstPlayerController.h"
-#include "ObjLoader.h"
+#include "Render/Inc/GraphicsDevice.h"
 
 using namespace DirectX;
 
-ID3D11Device* dev;
-ID3D11DeviceContext* devcon;
-IDXGISwapChain* swapchain;
-ID3D11RenderTargetView *backbuffer;
+namespace {
+    GraphicsDevice graphics;
 
-ID3D11Buffer* pVBuffer;
-ID3D11Buffer* pIBuffer;
+    // Members are destroyed in reverse order. Meshes borrow materials,
+    // and materials borrow shaders, lights and textures.
+    struct SceneResources {
+        Camera camera;
+        FirstPlayerController player;
+        DirectionLight dirLight;
+        PointLight pointLight;
+        float angle = 0.0f;
 
-ID3D11DepthStencilView* depthStencilView;
-ID3D11Texture2D* depthStencilBuffer;
-ID3D11DepthStencilState* pDSState;
+        TesselationShaderProgram terrainShader;
+        ShaderProgram defaultShader;
+        TesselationShaderProgram terrainShadowShader;
+        ShaderProgram shadowShader;
 
-ID3D11RasterizerState* rasterizerState;
+        Texture moss;
+        Texture mossNormal;
+        Texture bricks;
+        Texture bricksNormal;
+        Texture displacement;
+        Texture terrainNormal;
+        ShadowPass shadows;
+        ComPtr<ID3D11RasterizerState> opaqueRasterizer;
 
-Camera* camera;
-FirstPlayerController* player;
-//DefaultMaterial* material;
-TesselationDefaultLitMaterial* material;
-XMFLOAT4X4 transform{};
+        std::unique_ptr<ShadowTesselationMaterial> terrainShadowMaterial;
+        std::unique_ptr<ShadowDefaultMaterial> boxShadowMaterial;
+        std::unique_ptr<TesselationDefaultLitMaterial> terrainMaterial;
+        std::unique_ptr<DefaultMaterial> boxMaterial;
+        std::unique_ptr<Mesh> terrain;
+        std::unique_ptr<Mesh> box;
+        Skybox skybox;
 
-DirectionLight* dirLight;
-PointLight* pointLight;
+        SceneResources(ID3D11Device* device, ID3D11DeviceContext* context, UINT width, UINT height)
+            : camera(width, height, 59.0f, 0.1f, 300.0f),
+              player(&camera, {0.0f, 3.1f, -5.5f}, {0.0f, -0.50f, 1.0f}),
+              terrainShader(device, context, L"hs.hlsl", "VShader", "PShader", "HShader", "DShader"),
+              defaultShader(device, context, L"shaders1.hlsl", "VShader", "PShader"),
+              terrainShadowShader(device, context, L"ShadowTesselation.hlsl",
+                                  "VShader", nullptr, "HShader", "DShader"),
+              shadowShader(device, context, L"shadow_render.hlsl", "VShader", nullptr),
+              moss(device, context, "moss_a.jpg", 0, Texture::Usage::Albedo),
+              mossNormal(device, context, "moss_n.jpg", 1),
+              bricks(device, context, "bricks_diff.jpg", 0, Texture::Usage::Albedo),
+              bricksNormal(device, context, "bricks_n.jpg", 1),
+              displacement(device, context, "heightmap.png", 0, Texture::Usage::TerrainMap),
+              terrainNormal(device, context, "normalmap.PNG", 1, Texture::Usage::TerrainMap),
+              shadows(device),
+              skybox(device, context, L"skybox.dds")
+        {
+            D3D11_RASTERIZER_DESC rasterizer{};
+            rasterizer.FillMode = D3D11_FILL_SOLID;
+            // ObjLoader mirrors Z without reversing the triangle indices.
+            rasterizer.CullMode = D3D11_CULL_FRONT;
+            rasterizer.DepthClipEnable = TRUE;
+            rasterizer.MultisampleEnable = TRUE;
+            ThrowIfFailed(device->CreateRasterizerState(&rasterizer, opaqueRasterizer.GetAddressOf()),
+                          "CreateRasterizerState (opaque)");
 
-Skybox* skybox;
+            dirLight.SetDirection({0.65f, -0.65f, -0.8f});
+            dirLight.SetColor({1.0f, 0.98f, 0.92f}, {0.08f, 0.08f, 0.08f}, {0.1f, 0.1f, 0.1f});
+            pointLight.SetPosition({2.6f, 2.5f, -0.75f});
+            pointLight.SetColor({2.0f, 1.8f, 1.6f}, {0.08f, 0.08f, 0.08f}, {0.8f, 0.8f, 0.8f});
+            pointLight.SetAttenuationCoefficients(0.3f, 0.18f);
 
-float angle = 0.0f;
+            Texture* terrainTextures[] = {&moss, &mossNormal};
+            Texture* boxTextures[] = {&bricks, &bricksNormal};
+            Texture* domainTextures[] = {&displacement, &terrainNormal};
 
-void D3D_SetViewport(int width, int height);
-void InitPipeline();
-void InitVertexBuffer();
+            terrainShadowMaterial = std::make_unique<ShadowTesselationMaterial>(
+                device, context, &terrainShadowShader, 0, nullptr, 1, domainTextures);
+            boxShadowMaterial = std::make_unique<ShadowDefaultMaterial>(
+                device, context, &shadowShader, 0, nullptr);
+            terrainMaterial = std::make_unique<TesselationDefaultLitMaterial>(
+                device, context, &terrainShader, 2, terrainTextures, 2, domainTextures);
+            boxMaterial = std::make_unique<DefaultMaterial>(
+                device, context, &defaultShader, 2, boxTextures);
 
-void D3D_Init(HWND hwnd){
-    DXGI_SWAP_CHAIN_DESC swapChainDesc;
+            terrainMaterial->SetDirLightSource(&dirLight);
+            terrainMaterial->AddPointLightSource(&pointLight);
+            boxMaterial->SetDirLightSource(&dirLight);
+            boxMaterial->AddPointLightSource(&pointLight);
 
-    ZeroMemory(&swapChainDesc, sizeof(DXGI_SWAP_CHAIN_DESC));
-
-    swapChainDesc.BufferCount = 1;
-    swapChainDesc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    swapChainDesc.OutputWindow = hwnd;
-    swapChainDesc.SampleDesc.Count = 4;
-    swapChainDesc.Windowed = true;
-
-    D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0,
-                                  NULL, 0, D3D11_SDK_VERSION,
-                                  &swapChainDesc, &swapchain, &dev,
-                                  NULL, &devcon);
-
-    ID3D11Texture2D* pBackBuffer;
-
-    RECT rect;
-    GetClientRect(hwnd, (LPRECT)&rect);
-    D3D_SetViewport(rect.right, rect.bottom);
-
-    D3D11_TEXTURE2D_DESC depthStencilDesc;
-    depthStencilDesc.Width = rect.right;
-    depthStencilDesc.Height = rect.bottom;
-    depthStencilDesc.MipLevels = 1;
-    depthStencilDesc.ArraySize = 1;
-    depthStencilDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-    depthStencilDesc.SampleDesc.Count = 4;
-    depthStencilDesc.SampleDesc.Quality = 0;
-    depthStencilDesc.Usage = D3D11_USAGE_DEFAULT;
-    depthStencilDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-    depthStencilDesc.CPUAccessFlags = 0;
-    depthStencilDesc.MiscFlags = 0;
-
-    D3D11_DEPTH_STENCIL_DESC dsDesc;
-    ZeroMemory(&dsDesc, sizeof(D3D11_DEPTH_STENCIL_DESC));
-
-    dsDesc.DepthEnable = true;
-    dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-    dsDesc.DepthFunc = D3D11_COMPARISON_LESS;
-    dev->CreateDepthStencilState(&dsDesc, &pDSState);
-
-    dev->CreateTexture2D(&depthStencilDesc, NULL, &depthStencilBuffer);
-    dev->CreateDepthStencilView(depthStencilBuffer, NULL, &depthStencilView);
-
-    swapchain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&pBackBuffer);
-
-    dev->CreateRenderTargetView(pBackBuffer, NULL, &backbuffer);
-    pBackBuffer->Release();
-
-    devcon->OMSetRenderTargets(1, &backbuffer, depthStencilView);
-
-    D3D11_RASTERIZER_DESC rd;
-    ZeroMemory(&rd, sizeof(D3D11_RASTERIZER_DESC));
-    rd.FillMode = D3D11_FILL_SOLID;
-    rd.CullMode = D3D11_CULL_FRONT;
-    rd.DepthBias = 0;
-    rd.DepthBiasClamp = 0.0f;
-    rd.DepthClipEnable = TRUE;
-    rd.MultisampleEnable = true;
-    dev->CreateRasterizerState(&rd, &rasterizerState);
-    devcon->RSSetState(rasterizerState);
-
-    camera = new Camera(rect.right, rect.bottom, 59.0f, 0.1f, 300.0f);
-    camera->SetTransform(XMFLOAT3(0.0f, 0.0f, -0.55f), XMFLOAT3(0.0f, 0.0f, 1.0f));
-//    ShaderProgram* defaultShader = new ShaderProgram(dev, devcon, L"shader1.hlsl",
-//                                                     "VShader", "PShader");
-    TesselationShaderProgram* defaultShader = new TesselationShaderProgram(dev, devcon,
-                                                                           L"hs.hlsl",
-                                                                           "VShader", "PShader",
-                                                                           "HShader", "DShader");
-    Texture* bricksTexture = new Texture(dev, devcon, "grass_a.jpg", 0);
-    Texture* bricksTexture_n = new Texture(dev, devcon, "grass_n.jpg", 1);
-    Texture* arr[2] = {bricksTexture, bricksTexture_n};
-
-    Texture* displacementMap = new Texture(dev, devcon, "heightmap.png", 0);
-    Texture* terrainNormalMap = new Texture(dev, devcon, "normalmap.png", 1);
-    Texture* d[2] = {displacementMap, terrainNormalMap};
-
-    //material = new DefaultMaterial(dev, devcon, defaultShader, 2, arr);
-    material = new TesselationDefaultLitMaterial(dev, devcon, defaultShader, 3, arr, 2,  d);
-    ObjLoader::Load(dev, devcon, L"plane.obj", &pVBuffer, &pIBuffer);
-
-    dirLight = new DirectionLight();
-    dirLight->SetDirection(XMFLOAT3(0.3f, -0.5f, -1.0f));
-    dirLight->SetColor(XMFLOAT3(0.5f, 0.5f, 0.5f),
-                       XMFLOAT3(0.08f, 0.08f, 0.08f), XMFLOAT3(0.1f, 0.1f, 0.1f));
-
-    pointLight = new PointLight();
-    pointLight->SetPosition(XMFLOAT3(0.1f, 0.1f, -0.45f));
-    pointLight->SetColor(XMFLOAT3(1.0f, 1.0f, 1.0f),
-                       XMFLOAT3(0.08f, 0.08f, 0.08f), XMFLOAT3(0.8f, 0.8f, 0.8f));
-    pointLight->SetAttenuationCoefficients(0.5f, 0.8f);
-
-    material->SetDirLightSource(dirLight);
-    material->AddPointLightSource(pointLight);
-
-    skybox = new Skybox(dev, devcon, L"skybox.dds");
-    player = new FirstPlayerController(camera);
-}
-
-void D3D_Render(float dt){
-    player->Update(dt);
-
-    XMFLOAT4 bgColor = XMFLOAT4(0.0f, 0.2f, 0.4f, 1.0f);
-
-    devcon->ClearRenderTargetView(backbuffer, (const float*)&bgColor);
-    devcon->ClearDepthStencilView(depthStencilView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
-                                  1.0f, 0);
-
-    skybox->Render(devcon, camera);
-
-    devcon->RSSetState(rasterizerState);
-    devcon->OMSetDepthStencilState(pDSState, 0);
-    //angle += dt * 30.0f;
-    XMMATRIX model = XMMatrixMultiply(XMMatrixRotationY(XMConvertToRadians(angle)), XMMatrixScaling(1.0f, 1.0f, 1.25f));
-    XMStoreFloat4x4(&transform, model);
-    material->Render(camera, transform);
-
-    UINT vSize = sizeof(VERTEX);
-    UINT vOffset = 0;
-    devcon->IASetVertexBuffers(0, 1, &pVBuffer, &vSize, &vOffset);
-    devcon->IASetIndexBuffer(pIBuffer, DXGI_FORMAT_R32_UINT, 0);
-
-    devcon->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST);
-
-    devcon->DrawIndexed(2646, 0, 0);
-    //15420
-
-    swapchain->Present(1, 0);
-}
-
-void D3D_Clean(){
-    delete material;
-    delete camera;
-    delete player;
-    delete skybox;
-
-    pDSState->Release();
-    depthStencilView->Release();
-    depthStencilBuffer->Release();
-    rasterizerState->Release();
-    pVBuffer->Release();
-    pIBuffer->Release();
-    swapchain->Release();
-    dev->Release();
-    devcon->Release();
-    backbuffer->Release();
-}
-
-void D3D_SetViewport(int width, int height){
-    D3D11_VIEWPORT viewport;
-    ZeroMemory(&viewport, sizeof(D3D11_VIEWPORT));
-
-    viewport.TopLeftX = 0;
-    viewport.TopLeftY = 0;
-    viewport.Width = (float)width;
-    viewport.Height = (float)height;
-    viewport.MinDepth = 0.0f;
-    viewport.MaxDepth = 1.0f;
-
-    devcon->RSSetViewports(1, &viewport);
-}
-
-void InitPipeline(){
-//    D3D11_INPUT_ELEMENT_DESC ied[] = {
-//            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,
-//                    0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
-//            {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT,
-//                    0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
-//    };
-
-}
-
-void InitVertexBuffer(){
-//    VERTEX vertices[] = {
-//      {XMFLOAT3(-0.6f, 0.5f, 0.0f), XMFLOAT4(1.0f, 0.0f, 0.0f, 1.0f)},
-//      {XMFLOAT3(0.6f, 0.5f, 0.0f), XMFLOAT4(0.0f, 1.0f, 0.0f, 1.0f)},
-//      {XMFLOAT3(0.6f, -0.5f, 0.0f), XMFLOAT4(0.0f, 1.0f, 1.0f, 1.0f)},
-//      {XMFLOAT3(-0.6f, -0.5f, 0.0f), XMFLOAT4(0.0f, 0.0f, 1.0f, 1.0f)},
-//    };
-    VERTEX vertices[] = {
-            {XMFLOAT3(-0.8f, 0.8f, 0.0f), XMFLOAT2(0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, -1.0f)},
-            {XMFLOAT3(0.8f, 0.8f, 0.0f), XMFLOAT2(1.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, -1.0f)},
-            {XMFLOAT3(0.8f, -0.8f, 0.0f), XMFLOAT2(1.0f, 1.0f), XMFLOAT3(0.0f, 0.0f, -1.0f)},
-            {XMFLOAT3(-0.8f, -0.8f, 0.0f), XMFLOAT2(0.0f, 1.0f), XMFLOAT3(0.0f, 0.0f, -1.0f)},
+            terrain = std::make_unique<Mesh>(
+                device, context, L"plane.obj", terrainMaterial.get(), terrainShadowMaterial.get(),
+                D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST);
+            box = std::make_unique<Mesh>(
+                device, context, L"unt.obj", boxMaterial.get(), boxShadowMaterial.get(),
+                D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        }
     };
 
+    std::unique_ptr<SceneResources> scene;
+}
 
-    UINT indices[] = {
-            0, 1, 2,
-            2, 3, 0
-    };
+void D3D_Init(HWND hwnd)
+{
+    graphics.Initialize(hwnd);
+    scene = std::make_unique<SceneResources>(
+        graphics.GetDevice(), graphics.GetContext(), graphics.GetWidth(), graphics.GetHeight());
+}
 
-    D3D11_BUFFER_DESC vBD;
-    ZeroMemory(&vBD, sizeof(vBD));
+void D3D_Resize(UINT width, UINT height)
+{
+    if (!scene || !width || !height) {
+        return;
+    }
+    graphics.Resize(width, height);
+    scene->camera.SetAspectRatio(static_cast<float>(graphics.GetWidth()) / graphics.GetHeight());
+}
 
-    vBD.Usage = D3D11_USAGE_DYNAMIC;
-    vBD.ByteWidth = sizeof(vertices);
-    vBD.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    vBD.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+void D3D_Render(float dt)
+{
+    auto* context = graphics.GetContext();
+    scene->player.Update(dt);
 
-    dev->CreateBuffer(&vBD, NULL, &pVBuffer);
+    scene->angle += dt * 15.0f;
+    const auto rotation = XMMatrixRotationY(XMConvertToRadians(scene->angle));
+    scene->terrain->SetTransform(XMMatrixMultiply(rotation, XMMatrixScaling(1.0f, 1.0f, 1.25f)));
 
-    D3D11_MAPPED_SUBRESOURCE vMs;
-    devcon->Map(pVBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &vMs);
-    memcpy(vMs.pData, vertices, sizeof(vertices));
-    devcon->Unmap(pVBuffer, NULL);
+    scene->box->SetTransform(XMMatrixRotationY(-0.25f));
 
+    Mesh* casters[] = {scene->terrain.get(), scene->box.get()};
+    scene->shadows.Render(context, scene->dirLight, scene->pointLight, casters);
 
-    D3D11_BUFFER_DESC iBD;
-    ZeroMemory(&iBD, sizeof(D3D11_BUFFER_DESC));
-    iBD.Usage = D3D11_USAGE_DEFAULT;
-    iBD.ByteWidth = sizeof(indices);
-    iBD.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    iBD.CPUAccessFlags = 0;
+    constexpr float background[] = {1.0f, 1.0f, 1.0f, 1.0f};
+    graphics.BindBackBuffer();
+    graphics.ClearBackBuffer(background);
+    graphics.ClearDepthBuffer();
+    context->RSSetState(scene->opaqueRasterizer.Get());
+    context->OMSetDepthStencilState(nullptr, 0);
+    context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+    scene->shadows.BindForLighting(context);
+    scene->terrain->Render(dt, &scene->camera);
+    scene->box->Render(dt, &scene->camera);
+    scene->skybox.Render(context, &scene->camera);
 
-    D3D11_SUBRESOURCE_DATA InitData;
-    InitData.pSysMem = indices;
-    InitData.SysMemPitch = 0;
-    InitData.SysMemSlicePitch = 0;
+    graphics.Present();
+}
 
-    dev->CreateBuffer(&iBD, &InitData, &pIBuffer);
-
-//    D3D11_MAPPED_SUBRESOURCE iMs;
-//    devcon->Map(pIBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &iMs);
-//    memcpy(iMs.pData, indices, sizeof(indices));
-//    devcon->Unmap(pIBuffer, NULL);
+void D3D_Clean()
+{
+    scene.reset();
+    graphics.Shutdown();
 }

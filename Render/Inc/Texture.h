@@ -5,19 +5,24 @@
 #ifndef RENDER_TEXTURE_H
 #define RENDER_TEXTURE_H
 
+#include "DxUtils.h"
 #include "d3d11shader.h"
 #include "d3d11.h"
 
 class Texture{
 protected:
-    ID3D11ShaderResourceView* m_pShaderTexture = NULL;
-    ID3D11SamplerState* m_pTextureSamplerState = NULL;
+    ComPtr<ID3D11ShaderResourceView> m_pShaderTexture;
+    ComPtr<ID3D11SamplerState> m_pTextureSamplerState;
 
     UINT m_textureSlot{};
 public:
-    Texture();
-    Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCSTR fileName, UINT textureSlot);
-    ~Texture();
+    enum class Usage { Linear, Albedo, TerrainMap };
+
+    Texture() = default;
+    Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, ID3D11ShaderResourceView* srv, UINT textureSlot);
+    Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCSTR fileName, UINT textureSlot,
+            Usage usage = Usage::Linear);
+    virtual ~Texture() = default;
 
     void GetTexture(ID3D11ShaderResourceView** ppShaderTexture, ID3D11SamplerState** ppTextureSamplerState);
     UINT GetSlotNum() const;

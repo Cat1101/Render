@@ -11,6 +11,7 @@
 #define SCREEN_HEIGHT 740
 
 void D3D_Init(HWND hwnd);
+void D3D_Resize(UINT width, UINT height);
 void D3D_Clean();
 
 void D3D_Render(float dt);

@@ -1,63 +1,42 @@
-//
-// Created by kotk4 on 31.08.2024.
-//
+#pragma once
 
-#ifndef RENDER_CONSTANTBUFFER_H
-#define RENDER_CONSTANTBUFFER_H
-
-#include "d3d11.h"
-#include "ShaderProgram.h"
+#include <cstring>
+#include <type_traits>
+#include <d3d11.h>
+#include "DxUtils.h"
 
 template<typename T>
-class ConstantBuffer{
-private:
-    ID3D11Buffer* m_cBuffer = NULL;
+class ConstantBuffer {
+    static_assert(sizeof(T) % 16 == 0, "Constant buffer size must be a multiple of 16 bytes");
+    static_assert(std::is_trivially_copyable_v<T>);
 
-    T m_data;
 public:
-    ConstantBuffer(ID3D11Device* dev, ID3D11DeviceContext* devcon);
-    ~ConstantBuffer();
+    explicit ConstantBuffer(ID3D11Device* device)
+    {
+        D3D11_BUFFER_DESC desc{};
+        desc.Usage = D3D11_USAGE_DYNAMIC;
+        desc.ByteWidth = sizeof(T);
+        desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 
-    ID3D11Buffer* Get();
+        ThrowIfFailed(device->CreateBuffer(&desc, nullptr, m_buffer.GetAddressOf()),
+                      "CreateBuffer (constant buffer)");
+    }
 
-    void SetData(ID3D11DeviceContext* devcon, T data);
+    ID3D11Buffer* Get() const
+    {
+        return m_buffer.Get();
+    }
+
+    void SetData(ID3D11DeviceContext* context, const T& data)
+    {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        ThrowIfFailed(context->Map(m_buffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped),
+                      "Map (constant buffer)");
+        std::memcpy(mapped.pData, &data, sizeof(T));
+        context->Unmap(m_buffer.Get(), 0);
+    }
+
+private:
+    ComPtr<ID3D11Buffer> m_buffer;
 };
-
-
-template<typename T>
-ConstantBuffer<T>::ConstantBuffer(ID3D11Device* dev, ID3D11DeviceContext* devcon) {
-    ZeroMemory(&m_data, sizeof(T));
-
-    D3D11_BUFFER_DESC bd;
-    ZeroMemory(&bd, sizeof(D3D11_BUFFER_DESC));
-    bd.Usage = D3D11_USAGE_DYNAMIC;
-    bd.ByteWidth = sizeof(T);
-    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-
-    dev->CreateBuffer(&bd, NULL, &m_cBuffer);
-
-    SetData(devcon, m_data);
-}
-
-template<typename T>
-ConstantBuffer<T>::~ConstantBuffer() {
-    m_cBuffer->Release();
-}
-
-template<typename T>
-void ConstantBuffer<T>::SetData(ID3D11DeviceContext* devcon, T data) {
-    UINT a = sizeof(T);
-
-    D3D11_MAPPED_SUBRESOURCE vMs;
-    devcon->Map(m_cBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &vMs);
-    memcpy(vMs.pData, &data, sizeof(T));
-    devcon->Unmap(m_cBuffer, NULL);
-}
-
-template<typename T>
-ID3D11Buffer* ConstantBuffer<T>::Get() {
-    return m_cBuffer;
-}
-
-#endif //RENDER_CONSTANTBUFFER_H

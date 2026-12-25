@@ -1,74 +1,80 @@
 #include "Render/Inc/Texture.h"
+#include "Render/Inc/DxUtils.h"
+#include <memory>
+
 #define STB_IMAGE_IMPLEMENTATION
 #include "WIC/stb_image.h"
-//
-// Created by kotk4 on 28.08.2024.
-//
-Texture::Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCSTR fileName, UINT textureSlot) {
-    ID3D11Texture2D* texture2D;
-    int imgWidth, imgHeight, numColorChannels;
-    byte* rawImg = stbi_load(fileName, &imgWidth, &imgHeight, &numColorChannels, 4);
 
-    D3D11_TEXTURE2D_DESC textureDesc;
-    ZeroMemory(&textureDesc, sizeof(D3D11_TEXTURE2D_DESC));
-    textureDesc.Width = imgWidth;
-    textureDesc.Height = imgHeight;
-    textureDesc.MipLevels = 1;
-    textureDesc.ArraySize = 1;
-    textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-    textureDesc.Usage = D3D11_USAGE_DEFAULT;
-    textureDesc.CPUAccessFlags = 0;
-    textureDesc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-    textureDesc.MipLevels = 0;
-    textureDesc.SampleDesc.Count = 1;
-    textureDesc.SampleDesc.Quality = 0;
+namespace {
+    ComPtr<ID3D11SamplerState> CreateSampler(
+        ID3D11Device* device, D3D11_TEXTURE_ADDRESS_MODE addressMode)
+    {
+        D3D11_SAMPLER_DESC desc{};
+        desc.Filter = D3D11_FILTER_ANISOTROPIC;
+        desc.MaxAnisotropy = 16;
+        desc.AddressU = addressMode;
+        desc.AddressV = addressMode;
+        desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        desc.MaxLOD = D3D11_FLOAT32_MAX;
 
-    dev->CreateTexture2D(&textureDesc, NULL, &texture2D);
-    devcon->UpdateSubresource(texture2D, 0, NULL,
-                              rawImg, imgWidth * 4, 0);
-
-    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-    srvDesc.Format = textureDesc.Format;
-    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-    srvDesc.Texture2D.MipLevels = -1;
-    dev->CreateShaderResourceView(texture2D, &srvDesc, &m_pShaderTexture);
-    devcon->GenerateMips(m_pShaderTexture);
-
-    D3D11_SAMPLER_DESC samplerDesc;
-    ZeroMemory(&samplerDesc, sizeof(D3D11_SAMPLER_DESC));
-    samplerDesc.Filter = D3D11_FILTER_ANISOTROPIC;
-    samplerDesc.MaxAnisotropy = 16;
-    samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-    samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-    samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-    samplerDesc.MinLOD = 0;
-    samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-    samplerDesc.MipLODBias = 0;
-
-    m_textureSlot = textureSlot;
-
-    dev->CreateSamplerState(&samplerDesc, &m_pTextureSamplerState);
-
-    stbi_image_free(rawImg);
-    texture2D->Release();
+        ComPtr<ID3D11SamplerState> sampler;
+        ThrowIfFailed(device->CreateSamplerState(&desc, sampler.GetAddressOf()), "CreateSamplerState");
+        return sampler;
+    }
 }
 
-Texture::~Texture() {
-    m_pShaderTexture->Release();
-    m_pTextureSamplerState->Release();
+Texture::Texture(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCSTR fileName, UINT textureSlot,
+                 Usage usage)
+    : m_textureSlot(textureSlot)
+{
+    int width = 0;
+    int height = 0;
+    std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+        stbi_load(fileName, &width, &height, nullptr, STBI_rgb_alpha), &stbi_image_free
+    );
+    if (!pixels) {
+        throw std::runtime_error(std::format("Cannot load texture {}: {}", fileName, stbi_failure_reason()));
+    }
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.ArraySize = 1;
+    desc.Format = usage == Usage::Albedo ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    desc.MipLevels = 0;
+    desc.SampleDesc.Count = 1;
+
+    ComPtr<ID3D11Texture2D> texture;
+    ThrowIfFailed(dev->CreateTexture2D(&desc, nullptr, texture.GetAddressOf()), "CreateTexture2D");
+    devcon->UpdateSubresource(texture.Get(), 0, nullptr, pixels.get(), width * 4, 0);
+
+    ThrowIfFailed(dev->CreateShaderResourceView(texture.Get(), nullptr, m_pShaderTexture.GetAddressOf()),
+                  "CreateShaderResourceView");
+    devcon->GenerateMips(m_pShaderTexture.Get());
+
+    const auto addressMode = usage == Usage::TerrainMap
+        ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
+    m_pTextureSamplerState = CreateSampler(dev, addressMode);
 }
 
-void Texture::GetTexture(ID3D11ShaderResourceView** ppShaderTexture, ID3D11SamplerState** ppTextureSamplerState) {
-    *ppShaderTexture = m_pShaderTexture;
-    *ppTextureSamplerState = m_pTextureSamplerState;
+Texture::Texture(ID3D11Device* dev, ID3D11DeviceContext*, ID3D11ShaderResourceView* srv, UINT textureSlot)
+    : m_pShaderTexture(srv),
+      m_pTextureSamplerState(CreateSampler(dev, D3D11_TEXTURE_ADDRESS_WRAP)),
+      m_textureSlot(textureSlot)
+{
 }
 
-UINT Texture::GetSlotNum() const {
+void Texture::GetTexture(ID3D11ShaderResourceView** view, ID3D11SamplerState** sampler)
+{
+    *view = m_pShaderTexture.Get();
+    *sampler = m_pTextureSamplerState.Get();
+}
+
+UINT Texture::GetSlotNum() const
+{
     return m_textureSlot;
-}
-
-Texture::Texture() {
-    m_pShaderTexture = NULL;
-    m_pTextureSamplerState = NULL;
 }

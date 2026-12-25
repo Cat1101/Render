@@ -1,53 +1,4 @@
-struct DirLight{
-    float3 dir;
-
-    float3 ambient;
-    float3 diffuse;
-    float3 specular;
-};
-
-struct PointLight{
-    float3 pos;
-
-    float attenuationLinC;
-    float attenuationExpC;
-
-    float3 ambient;
-    float3 diffuse;
-    float3 specular;
-};
-
-struct SpotLight{
-    float3 pos;
-    float3 dir;
-
-    float innerConeAngle;
-    float outerConeAngle;
-
-    float3 ambient;
-    float3 diffuse;
-    float3 specular;
-};
-
-
-cbuffer cbPerObject : register(b0)
-{
-    float4x4 cameraMatrix;
-    float4x4 modelMatrix;
-    float4x4 lightMatrix;
-    float3 viewDir;
-    float padding;
-};
-
-cbuffer lights : register(b1)
-{
-    DirLight dirLight;
-    PointLight pointLights[4];
-    SpotLight spotLights[4];
-    float2 pointDepth;
-    uint pointLightCount;
-    float paddingLights;
-}
+#include "CommonBuffers.hlsli"
 
 Texture2D albedo : register(t0);
 SamplerState albedoSample : register(s0);
@@ -119,7 +70,8 @@ float4 PShader(LitVertex input) : SV_TARGET
     float3 tangentNormal = normal.Sample(normalSample, input.vTexCoord).xyz * 2.0f - 1.0f;
     float3 n = normalize(mul(tangentNormal, input.tbn));
     float3 light = dirLight.ambient;
-    light += SunVisibility(input.vLightSpacePosition)
+    bool shadowed = shadows && receivesShadow;
+    light += (shadowed ? SunVisibility(input.vLightSpacePosition) : 1.0f)
            * DirectLight(n, input.viewDir, -dirLight.dir, dirLight.diffuse, dirLight.specular);
 
     for (uint i = 0; i < pointLightCount; ++i)
@@ -129,15 +81,10 @@ float4 PShader(LitVertex input) : SV_TARGET
         float d = max(length(delta), 0.00001f);
         float attenuation = 1.0f / (1.0f + d * source.attenuationLinC + d * d * source.attenuationExpC);
         // The scene allocates a shadow cube for the first point light.
-        float visibility = i == 0 ? PointVisibility(-delta) : 1.0f;
+        float visibility = shadowed && i == 0 ? PointVisibility(-delta) : 1.0f;
         float3 direct = DirectLight(n, input.viewDir, delta / d, source.diffuse, source.specular);
         light += attenuation * (source.ambient + visibility * direct);
     }
 
-    // Diffuse textures are sampled as sRGB. The swap chain expects encoded RGB.
-    float3 linearColor = saturate(albedo.Sample(albedoSample, input.vTexCoord).rgb * light);
-    float3 srgb = linearColor <= 0.0031308f
-        ? 12.92f * linearColor
-        : 1.055f * pow(linearColor, 1.0f / 2.4f) - 0.055f;
-    return float4(srgb, 1.0f);
+    return albedo.Sample(albedoSample, input.vTexCoord) * tint * float4(light, 1);
 }

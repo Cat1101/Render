@@ -67,5 +67,5 @@ private:
 
     UINT m_width = 0;
     UINT m_height = 0;
-    DXGI_SAMPLE_DESC m_samples{4, 0};
+    DXGI_SAMPLE_DESC m_samples{1, 0};
 };

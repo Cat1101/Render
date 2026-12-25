@@ -1,51 +1,15 @@
 #include "Render/Inc/Mesh.h"
-//
-// Created by kotk4 on 12.10.2024.
-//
 
-Mesh::Mesh(ID3D11Device *dev, ID3D11DeviceContext *devcon, LPCWSTR fileName,
-           DefaultMaterial* material, ShadowDefaultMaterial* shadowMaterial, D3D_PRIMITIVE_TOPOLOGY topology) {
-    m_devcon = devcon;
-
-    m_material = material;
-    m_shadowMaterial = shadowMaterial;
-
-    m_topology = topology;
-
-    m_indexCount = ObjLoader::Load(dev, devcon, fileName, m_pVertexBuffer.GetAddressOf(),
-                                   m_pIndexBuffer.GetAddressOf());
+Mesh::Mesh(ID3D11Device* device, ID3D11DeviceContext* context, LPCWSTR path,
+           D3D11_PRIMITIVE_TOPOLOGY topology) : topology(topology) {
+    count = ObjLoader::Load(device, context, path, vertices.GetAddressOf(), indices.GetAddressOf());
 }
 
-void Mesh::SetTransform(XMMATRIX transform) {
-    XMStoreFloat4x4(&m_transform, transform);
-}
-
-void Mesh::Render(float dt, Camera* camera) {
-    UINT vSize = sizeof(VERTEX);
-    UINT vOffset = 0;
-
-    m_devcon->IASetVertexBuffers(0, 1, m_pVertexBuffer.GetAddressOf(),
-                                 &vSize, &vOffset);
-    m_devcon->IASetIndexBuffer(m_pIndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-
-    m_devcon->IASetPrimitiveTopology(m_topology);
-
-    m_material->Render(camera, m_transform);
-
-    m_devcon->DrawIndexed(m_indexCount, 0, 0);
-}
-
-void Mesh::RenderShadow(const XMFLOAT4X4& lightMatrix) {
-    UINT vSize = sizeof(VERTEX);
-    UINT vOffset = 0;
-
-    m_devcon->IASetVertexBuffers(0, 1, m_pVertexBuffer.GetAddressOf(),
-                                 &vSize, &vOffset);
-    m_devcon->IASetIndexBuffer(m_pIndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-
-    m_devcon->IASetPrimitiveTopology(m_topology);
-
-    m_shadowMaterial->Render(lightMatrix, m_transform);
-
-    m_devcon->DrawIndexed(m_indexCount, 0, 0);
+void Mesh::Draw(ID3D11DeviceContext* context) const {
+    UINT stride = sizeof(VERTEX);
+    UINT offset = 0;
+    context->IASetVertexBuffers(0, 1, vertices.GetAddressOf(), &stride, &offset);
+    context->IASetIndexBuffer(indices.Get(), DXGI_FORMAT_R32_UINT, 0);
+    context->IASetPrimitiveTopology(topology);
+    context->DrawIndexed(count, 0, 0);
 }

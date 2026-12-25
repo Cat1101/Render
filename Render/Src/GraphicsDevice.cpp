@@ -124,10 +124,7 @@ void GraphicsDevice::CreateDeviceAndSwapChain(HWND hwnd) {
         flags = 0;
         result = createDevice(flags);
     }
-    if (FAILED(result) && swapChainDesc.SampleDesc.Count > 1) {
-        swapChainDesc.SampleDesc = {1, 0};
-        result = createDevice(flags);
-    }
+
     ThrowIfFailed(result, "D3D11CreateDeviceAndSwapChain");
 }
 

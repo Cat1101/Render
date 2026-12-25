@@ -9,7 +9,7 @@ LitVertex DShader(PatchTess patchTess, float3 bary : SV_DomainLocation, OutputPa
 {
     LitVertex dout;
     dout.vPosition = TerrainPosition(tri, bary, dout.vTexCoord);
-    dout.viewDir = normalize(-viewDir);
+    dout.viewDir = normalize(cameraPosition - dout.vPosition);
     float3x3 basis = bary.x * tri[0].tbn + bary.y * tri[1].tbn + bary.z * tri[2].tbn;
     float3 mapNormal = terrainNormal.SampleLevel(terrainNormalSample, dout.vTexCoord, 0).xyz * 2.0f - 1.0f;
     float3 n = normalize(mul(mapNormal, basis));

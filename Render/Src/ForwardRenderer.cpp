@@ -1,0 +1,111 @@
+#include "Render/Inc/ForwardRenderer.h"
+#include <algorithm>
+
+namespace {
+    UINT ChooseSamples(ID3D11Device* device, bool enabled) {
+        if (!enabled) return 1;
+        for (auto format : {RenderTarget::Format, DXGI_FORMAT_D32_FLOAT}) {
+            UINT levels = 0;
+            if (FAILED(device->CheckMultisampleQualityLevels(format, 4, &levels)) || !levels) {
+                return 1;
+            }
+        }
+        return 4;
+    }
+}
+
+ForwardRenderer::ForwardRenderer(GraphicsDevice& graphics)
+    : graphics(graphics), samples(ChooseSamples(graphics.GetDevice(), options.msaa)),
+      context(graphics, samples), toneMap(graphics) {}
+
+void ForwardRenderer::Resize() {
+    context.UnbindInputs();
+    context.gpu->OMSetRenderTargets(0, nullptr, nullptr);
+    samples = ChooseSamples(graphics.GetDevice(), options.msaa);
+    context.resources.main = ViewTarget(graphics.GetDevice(), graphics.GetWidth(), graphics.GetHeight(), samples);
+}
+
+void OpaquePass::Execute(RenderContext& context) {
+    context.states.Apply(context.gpu, Pipeline::Opaque);
+    context.Draw(context.queue.opaque);
+}
+
+void SkyboxPass::Execute(RenderContext& context, Skybox& sky) {
+    context.states.Apply(context.gpu, Pipeline::Sky);
+    sky.Draw(context.gpu);
+}
+
+void TransparentPass::Execute(RenderContext& context) {
+    context.states.Apply(context.gpu, Pipeline::Transparent);
+    context.Draw(context.queue.transparent);
+}
+
+void ForwardRenderer::RenderView(Camera& camera, Skybox& sky, ViewTarget& target) {
+    context.queue.SortTransparent(camera.GetPosition());
+    context.view.SetData(context.gpu, {camera.GetCameraMatrix(), camera.GetCameraDirection(),
+                                      0, camera.GetPosition()});
+    target.color.Begin(context.gpu, target.depth);
+    opaque.Execute(context);
+    if (options.sky) skybox.Execute(context, sky);
+    if (options.transparency) transparent.Execute(context);
+    target.color.Resolve(context.gpu);
+}
+
+ToneMapPass::ToneMapPass(GraphicsDevice& graphics)
+    : shader(graphics.GetDevice(), graphics.GetContext(), L"PostProcess.hlsl", "VS", "PS") {}
+
+void ToneMapPass::Execute(RenderContext& context, ID3D11ShaderResourceView* source,
+                          D3D11_VIEWPORT viewport, const RenderOptions& options, bool depth) {
+    auto* gpu = context.gpu;
+    context.states.Apply(gpu, Pipeline::Screen);
+    context.pass.SetData(gpu, {options.exposure, options.toneMap, depth, 0});
+    shader.ActivateShader(gpu);
+    gpu->RSSetViewports(1, &viewport);
+    gpu->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    gpu->PSSetShaderResources(0, 1, &source);
+    gpu->Draw(3, 0);
+    context.UnbindInputs();
+}
+
+void ForwardRenderer::Composite() {
+    graphics.BindBackBuffer();
+    auto viewport = graphics.GetViewport();
+    auto& resources = context.resources;
+    toneMap.Execute(context, resources.main.color.SRV(), viewport, options);
+    ui.Execute(context, toneMap, viewport, options);
+    context.gpu->RSSetViewports(1, &viewport);
+}
+
+void UiPass::Execute(RenderContext& context, ToneMapPass& screen, D3D11_VIEWPORT viewport,
+                     const RenderOptions& options) {
+    auto& resources = context.resources;
+    const float size = (std::min)(viewport.Width, viewport.Height) * 0.32f;
+    if (options.preview) {
+        D3D11_VIEWPORT inset{viewport.Width - size, 0, size, size * 9 / 16, 0, 1};
+        screen.Execute(context, resources.secondary.color.SRV(), inset, options);
+    }
+    if (options.shadows && options.debugDepth) {
+        screen.Execute(context, resources.sun.SRV(), {0, 0, size, size, 0, 1}, options, true);
+    }
+}
+
+void ForwardRenderer::Render(const FrameData& frame) {
+    context.queue.Build(frame.objects);
+    context.BindBuffers();
+    FrameCB data{};
+    data.time = frame.time;
+    data.deltaTime = frame.delta;
+    data.dirLight = frame.sun.GetLightShaderData();
+    data.lightMatrix = frame.sun.GetViewProjectionMatrix();
+    data.pointLights[0] = frame.point.GetLightShaderData();
+    data.pointLightCount = 1;
+    const auto& projection = frame.point.GetShadowProjection();
+    data.pointDepth = {projection._33, projection._43};
+    data.shadows = options.shadows;
+    context.frame.SetData(context.gpu, data);
+
+    if (options.shadows) shadows.Execute(context, data.lightMatrix, frame.point);
+    if (options.preview) RenderView(frame.secondary, frame.sky, context.resources.secondary);
+    RenderView(frame.main, frame.sky, context.resources.main);
+    Composite();
+}

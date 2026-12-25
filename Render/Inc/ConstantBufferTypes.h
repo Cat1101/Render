@@ -49,41 +49,35 @@ struct SpotLightShaderData{
     float pad3;
 };
 
-struct DefaultLitVertexCB{
-    DefaultLitVertexCB(){
-        XMStoreFloat4x4(&cameraMatrix, XMMatrixIdentity());
-        XMStoreFloat4x4(&modelTransform, XMMatrixIdentity());
-    }
-
-    XMFLOAT4X4 cameraMatrix{};
-    XMFLOAT4X4 modelTransform{};
-    XMFLOAT4X4 lightMatrix{};
-    XMFLOAT3 viewDir{};
-    float pad{};
-};
-
-static_assert(sizeof(DefaultLitVertexCB) == 208);
-static_assert(offsetof(DefaultLitVertexCB, lightMatrix) == 128);
-static_assert(offsetof(DefaultLitVertexCB, viewDir) == 192);
-
-struct DefaultLightingCB{
-    static constexpr std::size_t MaxPointLights = 4;
-
+struct FrameCB {
     DirectionLightShaderData dirLight{};
-    PointLightShaderData pointLights[MaxPointLights]{};
+    PointLightShaderData pointLights[4]{};
     SpotLightShaderData spotLights[4]{};
     XMFLOAT2 pointDepth{};
-    unsigned int pointLightCount{};
-    float padding{};
+    unsigned pointLightCount{};
+    unsigned shadows{};
+    XMFLOAT4X4 lightMatrix{};
+    float time{}, deltaTime{}, pad[2]{};
 };
 
-struct ShadowRenderCB{
-    XMFLOAT4X4 lightWVP{};
-    XMFLOAT4X4 model{};
+struct ViewCB {
+    XMFLOAT4X4 cameraMatrix;
+    XMFLOAT3 viewDir{};
+    float pad{};
+    XMFLOAT3 cameraPosition{};
+    float pad2{};
 };
 
-static_assert(sizeof(ShadowRenderCB) == 128);
-static_assert(offsetof(DefaultLightingCB, pointDepth) == 640);
-static_assert(sizeof(DefaultLightingCB) == 656);
+struct ObjectCB {
+    XMFLOAT4X4 modelMatrix;
+    unsigned receivesShadow;
+    float pad[3]{};
+};
 
-#endif //RENDER_CONSTANTBUFFERTYPES_H
+struct MaterialCB { XMFLOAT4 tint; };
+struct PassCB { float exposure; unsigned toneMap, showDepth, pad; };
+
+static_assert(offsetof(FrameCB, lightMatrix) == 656 && sizeof(FrameCB) == 736);
+static_assert(sizeof(ViewCB) == 96 && sizeof(ObjectCB) == 80);
+static_assert(sizeof(MaterialCB) == 16 && sizeof(PassCB) == 16);
+#endif

@@ -25,7 +25,7 @@ LitVertex VShader(VS_INPUT input)
     vout.vLightSpacePosition = mul(lightMatrix, modelPos);
     vout.vPosition = modelPos.xyz;
     vout.vTexCoord = input.vTexCoord;
-    vout.viewDir = normalize(-viewDir);
+    vout.viewDir = normalize(cameraPosition - modelPos.xyz);
     vout.tbn = TBN;
 
     return vout;

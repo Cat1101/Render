@@ -31,6 +31,7 @@ public:
     XMFLOAT4X4 GetCameraMatrix();
     XMFLOAT3 GetCameraDirection();
 
+    XMFLOAT3 GetPosition() const { return m_position; }
     void SetAspectRatio(float aspectRatio);
 };
 

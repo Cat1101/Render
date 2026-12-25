@@ -1,0 +1,11 @@
+/cmake-build-*/
+/build/
+/out/
+/.idea/
+/.vs/
+*.user
+*.pdb
+*.ilk
+*.exe
+*.cso
+multipass.bmp

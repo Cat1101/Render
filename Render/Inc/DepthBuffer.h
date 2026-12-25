@@ -4,13 +4,14 @@
 #include <d3d11.h>
 #include "DxUtils.h"
 
-class ShadowRenderTarget {
+class DepthBuffer {
 public:
-    enum class Type { Directional, Cube };
+    enum class Type { Scene, Shadow, Cube };
 
-    ShadowRenderTarget(ID3D11Device* device, UINT size, Type type);
+    DepthBuffer(ID3D11Device* device, UINT width, UINT height, Type type, UINT samples = 1);
+    ID3D11DepthStencilView* DSV() const { return m_depthViews.front().Get(); }
     void BindAndClear(ID3D11DeviceContext* context, UINT face = 0) const;
-    ID3D11ShaderResourceView* GetShadowMap() const { return m_view.Get(); }
+    ID3D11ShaderResourceView* SRV() const { return m_view.Get(); }
 
 private:
     ComPtr<ID3D11ShaderResourceView> m_view;

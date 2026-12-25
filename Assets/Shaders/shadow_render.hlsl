@@ -1,8 +1,4 @@
-cbuffer ShadowRenderCB : register(b0)
-{
-    float4x4 lightMatrix;
-    float4x4 modelMatrix;
-};
+#include "CommonBuffers.hlsli"
 
 struct VS_INPUT
 {
@@ -15,5 +11,5 @@ struct VS_INPUT
 
 float4 VShader(VS_INPUT input) : SV_POSITION
 {
-    return mul(lightMatrix, mul(modelMatrix, input.vPosition));
+    return mul(cameraMatrix, mul(modelMatrix, input.vPosition));
 }

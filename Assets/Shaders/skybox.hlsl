@@ -1,11 +1,4 @@
-cbuffer cbPerObject : register(b0)
-{
-    float4x4 cameraMatrix;
-    float4x4 modelMatrix;
-    float4x4 lightMatrix;
-    float3 viewDir;
-    float padding;
-};
+#include "CommonBuffers.hlsli"
 
 TextureCube cubemap;
 SamplerState cubemapSample : register(s0);
@@ -37,5 +30,5 @@ VertexOut VS(VertexIn vin)
 
 float4 PS(VertexOut pin) : SV_Target
 {
-    return cubemap.Sample(cubemapSample, pin.vPosition);
+    return float4(pow(saturate(cubemap.Sample(cubemapSample, pin.vPosition).rgb), 2.2f), 1);
 }

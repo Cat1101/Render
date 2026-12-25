@@ -29,6 +29,7 @@ struct RenderContext {
     RenderStates states;
     FrameResources resources;
     RenderQueue queue;
+    RenderStats stats;
     ConstantBuffer<FrameCB> frame;
     ConstantBuffer<ViewCB> view;
     ConstantBuffer<ObjectCB> object;
@@ -37,6 +38,6 @@ struct RenderContext {
 
     RenderContext(GraphicsDevice& graphics, UINT samples);
     void BindBuffers();
-    void Draw(const DrawList& list, bool shadow = false);
+    void Draw(const DrawList& list, PassStats& stats, bool shadow = false);
     void UnbindInputs();
 };

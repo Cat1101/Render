@@ -2,11 +2,15 @@
 #include <span>
 #include <vector>
 #include "RenderObject.h"
+#include "FrustumCuller.h"
+#include "RenderStats.h"
 
 using DrawList = std::vector<const RenderObject*>;
 
 struct RenderQueue {
     DrawList opaque, transparent, casters;
-    void Build(std::span<const RenderObject> objects);
-    void SortTransparent(XMFLOAT3 eye);
+    void BuildView(std::span<const RenderObject> objects, const ViewData& view,
+                   ViewStats& stats, bool culling, bool transparency);
+    void BuildCasters(std::span<const RenderObject> objects, const XMFLOAT4X4& matrix,
+                      PassStats& stats, bool culling, const BoundingSphere* range = nullptr);
 };

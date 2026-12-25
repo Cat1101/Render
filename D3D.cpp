@@ -1,14 +1,17 @@
 #include "D3D.h"
 #include <memory>
+#include <cstdio>
 #include "Game/Inc/DemoScene.h"
 
 namespace {
+    HWND window;
     GraphicsDevice graphics;
     std::unique_ptr<ForwardRenderer> renderer;
     std::unique_ptr<DemoScene> scene;
 }
 
 void D3D_Init(HWND hwnd) {
+    window = hwnd;
     graphics.Initialize(hwnd);
     renderer = std::make_unique<ForwardRenderer>(graphics);
     scene = std::make_unique<DemoScene>(
@@ -20,7 +23,7 @@ void D3D_Resize(UINT width, UINT height) {
         (width == graphics.GetWidth() && height == graphics.GetHeight())) return;
     graphics.Resize(width, height);
     renderer->Resize();
-    scene->Resize(float(graphics.GetWidth()) / graphics.GetHeight());
+    scene->Resize(graphics.GetWidth(), graphics.GetHeight());
 }
 
 void D3D_Render(float dt) {
@@ -38,8 +41,22 @@ void D3D_Render(float dt) {
     scene->Toggle(DIK_F10, options.direct);
     scene->Toggle(DIK_F11, options.ibl);
     scene->Toggle(DIK_F12, options.headlights);
+    scene->Toggle(DIK_C, options.culling);
     if (!scene->grid) scene->player.Update(dt);
     renderer->Render(scene->Frame(dt));
+    static ULONGLONG nextUpdate = 0;
+    const auto now = GetTickCount64();
+    if (now >= nextUpdate) {
+        const auto main = renderer->Stats().main.Total();
+        const auto total = renderer->Stats().Total();
+        char title[200];
+        sprintf_s(title, "Render | Culling [C] %s | Main %u/%u (%u culled) | Frame %u draws, "
+                         "%llu input triangles (%llu patches)",
+                  options.culling ? "on" : "off", main.visible, main.objects, main.culled,
+                  total.drawCalls, total.triangles, total.patches);
+        SetWindowTextA(window, title);
+        nextUpdate = now + 250;
+    }
     graphics.Present();
 }
 

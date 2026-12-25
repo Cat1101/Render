@@ -24,7 +24,7 @@ void PointLight::SetColor(XMFLOAT3 color, float intensity) {
     lightShaderData.intensity = intensity;
 }
 
-PointLightShaderData PointLight::GetLightShaderData() {
+PointLightShaderData PointLight::GetLightShaderData() const {
     return lightShaderData;
 }
 

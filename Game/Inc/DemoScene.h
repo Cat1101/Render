@@ -57,8 +57,8 @@ struct DemoScene {
           ground{terrainTechnique, &moss, &mossNormal, &displacement, &terrainNormal},
           brick{regularTechnique, &bricks, &bricksNormal},
           glass{regularTechnique},
-          terrain(device, context, L"plane.obj", D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST),
-          tower(device, context, L"unt.obj"),
+          terrain(device, L"plane.obj", D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST),
+          tower(device, L"unt.obj"),
           sphere(Mesh::Sphere(device)),
           skybox(device, context, L"skybox.dds") {
         secondary.SetTransform({5, 4, 4}, {-5, -4, -4});
@@ -94,7 +94,7 @@ struct DemoScene {
                 spheres.emplace_back(sphere, material, transform);
             }
         }
-        Resize(float(width) / height);
+        Resize(width, height);
 
         objects.emplace_back(terrain, ground, XMMatrixIdentity());
         objects.emplace_back(tower, brick, XMMatrixRotationY(-0.25f));
@@ -108,9 +108,10 @@ struct DemoScene {
                              * XMMatrixTranslation(-1.7f, 0, -0.5f), false);
     }
 
-    void Resize(float aspect) {
-        camera.SetAspectRatio(aspect);
-        gridCamera.SetAspectRatio(aspect);
+    void Resize(UINT width, UINT height) {
+        camera.SetViewport(width, height);
+        gridCamera.SetViewport(width, height);
+        const float aspect = float(width) / height;
         const float distance = (std::max)(36.0f, 60.0f / aspect);
         gridCamera.SetTransform({0, 0, -distance}, {0, 0, 1});
     }
@@ -128,7 +129,7 @@ struct DemoScene {
             return {spheres, gridSun, gridPoint, {}, gridCamera, secondary, skybox, time, dt};
         }
         const auto rotation = XMMatrixRotationY(XMConvertToRadians(time * 15));
-        XMStoreFloat4x4(&objects.front().world, rotation * XMMatrixScaling(1, 1, 1.25f));
+        objects.front().SetWorld(rotation * XMMatrixScaling(1, 1, 1.25f));
         return {objects, dirLight, pointLight, headlights, camera, secondary, skybox, time, dt};
     }
 

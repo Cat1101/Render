@@ -5,6 +5,7 @@
 #include "Lights/SpotLight.h"
 
 struct RenderOptions {
+    bool culling = true;
     bool direct = true;
     bool ibl = true;
     bool headlights = true;
@@ -18,9 +19,9 @@ struct RenderOptions {
     float exposure = 1.25f;
 };
 
-struct OpaquePass { void Execute(RenderContext& context); };
-struct TransparentPass { void Execute(RenderContext& context); };
-struct SkyboxPass { void Execute(RenderContext& context, Skybox& sky); };
+struct OpaquePass { void Execute(RenderContext& context, PassStats& stats); };
+struct TransparentPass { void Execute(RenderContext& context, PassStats& stats); };
+struct SkyboxPass { void Execute(RenderContext& context, Skybox& sky, PassStats& stats); };
 
 class ToneMapPass {
 public:
@@ -53,10 +54,11 @@ public:
     void Resize();
     void Render(const FrameData& frame);
     RenderOptions options;
+    const RenderStats& Stats() const { return context.stats; }
     UINT SampleCount() const { return samples; }
 
 private:
-    void RenderView(Camera& camera, Skybox& sky, ViewTarget& target);
+    void RenderView(Camera& camera, const FrameData& frame, ViewTarget& target, ViewStats& stats);
     void Composite();
     GraphicsDevice& graphics;
     UINT samples;

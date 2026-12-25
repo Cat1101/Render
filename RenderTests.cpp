@@ -139,11 +139,81 @@ namespace {
         Require(file.good(), "Write HDR probe");
     }
 
+    void CheckBounds(const DemoScene& scene) {
+        Camera camera(512, 512, 90, 1, 10);
+        camera.SetTransform({0, 0, 0}, {0, 0, 1});
+        const FrustumCuller volume(camera.View().frustum);
+        Require(volume.Intersects({{0, 0, 0.5f}, {1, 1, 0.5f}}), "Near plane contact");
+        Require(volume.Intersects({{0, 0, 11}, {1, 1, 1}}), "Far plane contact");
+        Require(volume.Intersects({{6, 0, 5}, {1, 1, 0}}), "Side plane contact");
+        Require(!volume.Intersects({{7, 0, 5}, {1, 1, 0}}), "Outside side plane");
+        Require(!volume.Intersects({{0, 0, -5}, {1, 1, 1}}), "Behind eye");
+        camera.SetViewport(1024, 512);
+        Require(FrustumCuller(camera.View().frustum).Intersects({{7, 0, 5}, {1, 1, 0}}), "Aspect update");
+        camera.SetTransform({10, 0, 0}, {0, 1, 0});
+        Require(FrustumCuller(camera.View().frustum).Intersects({{10, 5, 0}, {1, 1, 1}}), "Vertical view");
+        const auto& view = camera.View();
+        const auto identity = XMLoadFloat4x4(&view.viewProjection) * XMLoadFloat4x4(&view.inverseViewProjection);
+        for (int i = 0; i < 4; ++i)
+            Require(XMVector4NearEqual(identity.r[i], XMMatrixIdentity().r[i], XMVectorReplicate(0.0001f)),
+                    "View projection inverse");
+
+        RenderObject sphere(scene.sphere, scene.brick, XMMatrixIdentity());
+        Require(std::abs(sphere.WorldSphere().Radius - 1) < 0.001f, "Local sphere");
+        sphere.SetWorld(XMMatrixScaling(2, 3, 4) * XMMatrixRotationY(XM_PIDIV2) * XMMatrixTranslation(5, 6, 7));
+        const auto& box = sphere.WorldBox();
+        Require(std::abs(box.Extents.x - 4) < 0.001f && std::abs(box.Extents.z - 2) < 0.001f &&
+                box.Center.y == 6 && sphere.WorldSphere().Radius >= 3.999f, "World bounds");
+        const auto model = XMMatrixScaling(2, 0.1f, 4) * XMMatrixRotationZ(0.5f);
+        RenderObject ground(scene.terrain, scene.ground, model);
+        BoundingBox base;
+        scene.terrain.LocalBox().Transform(base, model);
+        const auto& displaced = ground.WorldBox();
+        Require(std::abs(displaced.Center.y - base.Center.y + 0.25f) < 0.0001f &&
+                std::abs(displaced.Extents.y - base.Extents.y - 0.75f) < 0.0001f, "World Y displacement");
+
+        RenderQueue queue;
+        PassStats shadow;
+        std::array<RenderObject, 2> casters = {
+            RenderObject(scene.sphere, scene.brick, XMMatrixTranslation(0, 0, 5)),
+            RenderObject(scene.sphere, scene.brick, XMMatrixTranslation(9, 0, 9))
+        };
+        XMFLOAT4X4 ortho;
+        XMStoreFloat4x4(&ortho, XMMatrixOrthographicLH(10, 10, 1, 15));
+        queue.BuildCasters(casters, ortho, shadow, true);
+        Require(queue.casters.size() == 1 && queue.casters.front() == &casters[0], "Sun volume");
+        PointLight point;
+        point.SetPosition({});
+        point.SetRange(10);
+        const auto front = point.GetShadowMatrices()[4];
+        queue.BuildCasters(casters, front, shadow, true);
+        Require(queue.casters.size() == 2, "Cube seam");
+        const BoundingSphere range({}, 10);
+        queue.BuildCasters(casters, front, shadow, true, &range);
+        Require(queue.casters.size() == 1 && queue.casters.front() == &casters[0], "Point range");
+
+        ViewStats stats;
+        std::array<RenderObject, 2> glass = {
+            RenderObject(scene.sphere, scene.glass, XMMatrixTranslation(0, 0, 2)),
+            RenderObject(scene.sphere, scene.glass, XMMatrixTranslation(0, 0, 6))
+        };
+        camera.SetTransform({}, {0, 0, 1});
+        queue.BuildView(glass, camera.View(), stats, true, true);
+        Require(queue.transparent.size() == 2 && queue.transparent.front() == &glass[1], "Alpha ordering");
+        camera.SetTransform({0, 0, 8}, {0, 0, -1});
+        queue.BuildView(glass, camera.View(), stats, true, true);
+        Require(queue.transparent.size() == 2 && queue.transparent.front() == &glass[0], "Reverse alpha order");
+    }
+
     void Exercise(GraphicsDevice& graphics) {
         ForwardRenderer renderer(graphics);
         DemoScene scene(graphics.GetDevice(), graphics.GetContext(), 1024, 576);
+        CheckBounds(scene);
         RenderQueue queue;
-        queue.Build(scene.objects);
+        ViewStats viewStats;
+        PassStats shadowStats;
+        queue.BuildView(scene.objects, scene.camera.View(), viewStats, false, true);
+        queue.BuildCasters(scene.objects, scene.dirLight.GetViewProjectionMatrix(), shadowStats, false);
         Require(queue.opaque.size() == 26 && queue.casters.size() == 25 &&
                 queue.transparent.size() == 1, "Queue membership");
         const auto draw = [&]() {
@@ -156,6 +226,59 @@ namespace {
         renderer.Resize();
         auto& options = renderer.options;
         printf("Scene samples: %u\n", renderer.SampleCount());
+        const auto compare = [&](const char* label) {
+            options.culling = false;
+            const auto reference = draw();
+            const auto before = renderer.Stats();
+            options.culling = true;
+            const auto result = draw();
+            const auto& after = renderer.Stats();
+            const auto changed = ChangedPixels(reference, result);
+            printf("%s: changed=%zu draws=%u->%u triangles=%llu->%llu patches=%llu->%llu "
+                   "main=%u/%u secondary=%u/%u sun=%u/%u cube=",
+                   label, changed, before.Total().drawCalls, after.Total().drawCalls,
+                   before.Total().triangles, after.Total().triangles,
+                   before.Total().patches, after.Total().patches,
+                   after.main.Total().visible, after.main.Total().objects,
+                   after.secondary.Total().visible, after.secondary.Total().objects,
+                   after.sun.visible, after.sun.objects);
+            for (const auto& face : after.cube) printf(" %u", face.visible);
+            puts("");
+            Require(changed < 10, label);
+            Require(after.Total().drawCalls + after.Total().culled == before.Total().drawCalls,
+                    "Draw accounting");
+            return result;
+        };
+        compare("base");
+        options.preview = true;
+        const auto initial = scene.camera;
+        scene.camera.SetTransform({1, 1, -2}, {1, -0.3f, 0.3f});
+        options.culling = false;
+        SaveFrame(draw(), 1024, 576, "before.bmp");
+        SaveFrame(compare("turned"), 1024, 576, "after.bmp");
+        const auto& stats = renderer.Stats();
+        Require(stats.main.Total().culled > 0 && stats.main.Total().visible != stats.secondary.Total().visible &&
+                stats.Total().patches > 0, "Independent visibility and terrain");
+        scene.camera = initial;
+        options.preview = false;
+        scene.time = 2.5f;
+        compare("rotated terrain");
+        scene.time = 0;
+        const auto originalObjects = scene.objects;
+        const auto originalSun = scene.dirLight;
+        scene.objects.erase(scene.objects.begin() + 1, scene.objects.end());
+        scene.objects.emplace_back(scene.sphere, scene.brick, XMMatrixTranslation(0, 5, 0));
+        scene.dirLight.SetDirection({0, -1, 0});
+        const auto shadow = compare("offscreen caster");
+        Require(stats.main.Total().visible == 1 && stats.sun.visible == 2, "Offscreen shadow queue");
+        scene.objects.back().castsShadow = false;
+        const auto noCaster = draw();
+        printf("Offscreen shadow changed %zu pixels\n", ChangedPixels(shadow, noCaster));
+        Require(ChangedPixels(shadow, noCaster) > 100, "Missing offscreen shadow");
+        SaveFrame(shadow, 1024, 576, "caster.bmp");
+        SaveFrame(noCaster, 1024, 576, "no-caster.bmp");
+        scene.objects = originalObjects;
+        scene.dirLight = originalSun;
         const auto baseline = draw();
         Require(ChangedPixels(baseline, draw()) < 10, "Unstable frame");
         const auto check = [&](bool& flag, const char* name) {
@@ -187,10 +310,10 @@ namespace {
         Require(format.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && environment.Lut() == lut,
                 "HDR source or LUT lifetime");
         options.sky = false;
-        const auto lit = draw();
+        const auto lit = compare("PBR");
         SaveFrame(lit, 1024, 576, "pbr.bmp");
         options.direct = false;
-        const auto indirect = draw();
+        const auto indirect = compare("IBL");
         SaveFrame(indirect, 1024, 576, "ibl.bmp");
         options.ibl = false;
         const auto dark = draw();
@@ -267,8 +390,8 @@ namespace {
         Require(graphics.GetWidth() == 1024, "Minimize");
         graphics.Resize(480, 720);
         renderer.Resize();
-        scene.camera.SetAspectRatio(480.0f / 720);
-        Require(draw().size() == 480 * 720, "Resize");
+        scene.Resize(480, 720);
+        Require(compare("portrait").size() == 480 * 720, "Resize");
         options.msaa = true;
         renderer.Resize();
         Require(renderer.SampleCount() == originalSamples, "Restore MSAA");

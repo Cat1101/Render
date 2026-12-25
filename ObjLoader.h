@@ -25,7 +25,7 @@ class ObjLoader{
 private:
     static void CalculateTBN(std::vector<VERTEX> &vertices, std::vector<UINT> &indices);
 public:
-    static UINT Load(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR fileName, ID3D11Buffer** ppVerticesBuf, ID3D11Buffer** ppIndicesBuf);
+    static void Load(LPCWSTR fileName, std::vector<VERTEX>& vertices, std::vector<UINT>& indices);
 };
 
 #endif //RENDER_OBJLOADER_H

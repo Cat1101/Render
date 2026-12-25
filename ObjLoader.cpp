@@ -1,24 +1,22 @@
 #include <filesystem>
 #include <algorithm>
 #include <climits>
-#include <cstring>
 #include <sstream>
-#include "Render/Inc/DxUtils.h"
+#include <stdexcept>
 #include "ObjLoader.h"
 //
 // Created by kotk4 on 04.09.2024.
 //
 
-UINT ObjLoader::Load(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR fileName,
-                     ID3D11Buffer** ppVerticesBuf, ID3D11Buffer** ppIndicesBuf)
+void ObjLoader::Load(LPCWSTR fileName, std::vector<VERTEX>& vertices, std::vector<UINT>& indices)
 {
     std::vector<XMFLOAT3> rawVerticesPosition;
     std::vector<XMFLOAT2> rawVerticesTexCoord;
     std::vector<XMFLOAT3> rawVerticesNormal;
     std::vector<std::array<UINT, 3>> rawVertices;
 
-    std::vector<VERTEX> vertices;
-    std::vector<UINT> indices;
+    vertices.clear();
+    indices.clear();
 
     std::wifstream fileIn(fileName);
     if (!fileIn) {
@@ -81,30 +79,6 @@ UINT ObjLoader::Load(ID3D11Device* dev, ID3D11DeviceContext* devcon, LPCWSTR fil
         || vertices.size() > UINT_MAX / sizeof(VERTEX)) {
         throw std::runtime_error("Invalid OBJ buffer size: " + std::filesystem::path(fileName).string());
     }
-
-    D3D11_BUFFER_DESC vertexDesc{};
-    vertexDesc.Usage = D3D11_USAGE_DYNAMIC;
-    vertexDesc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(VERTEX));
-    vertexDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    vertexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-
-    ThrowIfFailed(dev->CreateBuffer(&vertexDesc, nullptr, ppVerticesBuf), "CreateBuffer (vertices)");
-
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    ThrowIfFailed(devcon->Map(*ppVerticesBuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "Map (vertices)");
-    std::memcpy(mapped.pData, vertices.data(), vertexDesc.ByteWidth);
-    devcon->Unmap(*ppVerticesBuf, 0);
-
-    D3D11_BUFFER_DESC indexDesc{};
-    indexDesc.Usage = D3D11_USAGE_DEFAULT;
-    indexDesc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(UINT));
-    indexDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-
-    D3D11_SUBRESOURCE_DATA indexData{};
-    indexData.pSysMem = indices.data();
-    ThrowIfFailed(dev->CreateBuffer(&indexDesc, &indexData, ppIndicesBuf), "CreateBuffer (indices)");
-
-    return static_cast<UINT>(indices.size());
 }
 
 void ObjLoader::CalculateTBN(std::vector<VERTEX> &vertices, std::vector<UINT> &indices){

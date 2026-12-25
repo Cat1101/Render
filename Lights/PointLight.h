@@ -21,7 +21,7 @@ public:
     void SetPosition(XMFLOAT3 pos);
     void SetColor(XMFLOAT3 color, float intensity);
 
-    PointLightShaderData GetLightShaderData();
+    PointLightShaderData GetLightShaderData() const;
     const XMFLOAT4X4& GetShadowProjection() const { return m_shadowProjection; }
     std::array<XMFLOAT4X4, 6> GetShadowMatrices() const;
 };

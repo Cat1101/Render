@@ -7,6 +7,7 @@ public:
     void Begin(ID3D11DeviceContext* context, const DepthBuffer& depth) const;
     void Resolve(ID3D11DeviceContext* context) const;
     ID3D11ShaderResourceView* SRV() const { return m_view.Get(); }
+    const D3D11_VIEWPORT& Viewport() const { return m_viewport; }
     static constexpr auto Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
 private:

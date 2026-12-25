@@ -12,7 +12,7 @@ void RenderContext::BindBuffers() {
     gpu->PSSetConstantBuffers(0, std::size(buffers), buffers);
 }
 
-void RenderContext::Draw(const DrawList& list, bool shadow) {
+void RenderContext::Draw(const DrawList& list, PassStats& counters, bool shadow) {
     const Material* previous = nullptr;
     for (const auto* item : list) {
         if (previous != item->material) {
@@ -20,8 +20,10 @@ void RenderContext::Draw(const DrawList& list, bool shadow) {
             const auto data = previous->Bind(gpu, shadow);
             if (!shadow) material.SetData(gpu, data);
         }
-        object.SetData(gpu, {item->world, item->receivesShadow});
-        item->mesh->Draw(gpu);
+        object.SetData(gpu, {item->World(), item->receivesShadow});
+        const auto& mesh = item->Geometry();
+        mesh.Draw(gpu);
+        counters.RecordDraw(mesh.InputTriangles(), mesh.Tessellated());
     }
 }
 

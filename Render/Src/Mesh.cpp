@@ -1,9 +1,12 @@
 #include "Render/Inc/Mesh.h"
 #include <cmath>
 
-Mesh::Mesh(ID3D11Device* device, ID3D11DeviceContext* context, LPCWSTR path,
+Mesh::Mesh(ID3D11Device* device, LPCWSTR path,
            D3D11_PRIMITIVE_TOPOLOGY topology) : topology(topology) {
-    count = ObjLoader::Load(device, context, path, vertices.GetAddressOf(), indices.GetAddressOf());
+    std::vector<VERTEX> points;
+    std::vector<UINT> triangles;
+    ObjLoader::Load(path, points, triangles);
+    Upload(device, points, triangles);
 }
 
 void Mesh::Draw(ID3D11DeviceContext* context) const {
@@ -38,16 +41,22 @@ Mesh Mesh::Sphere(ID3D11Device* device) {
 
     Mesh mesh;
     mesh.topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-    mesh.count = static_cast<UINT>(triangles.size());
+    mesh.Upload(device, points, triangles);
+    return mesh;
+}
+
+void Mesh::Upload(ID3D11Device* device, const std::vector<VERTEX>& points, const std::vector<UINT>& triangles) {
+    BoundingBox::CreateFromPoints(box, points.size(), &points.front().position, sizeof(VERTEX));
+    BoundingSphere::CreateFromPoints(sphere, points.size(), &points.front().position, sizeof(VERTEX));
+    count = static_cast<UINT>(triangles.size());
     const auto upload = [&](const auto& data, UINT bind, ID3D11Buffer** out) {
         D3D11_BUFFER_DESC desc{};
         desc.Usage = D3D11_USAGE_IMMUTABLE;
         desc.ByteWidth = static_cast<UINT>(data.size() * sizeof(data.front()));
         desc.BindFlags = bind;
         D3D11_SUBRESOURCE_DATA init{data.data()};
-        ThrowIfFailed(device->CreateBuffer(&desc, &init, out), "Sphere geometry");
+        ThrowIfFailed(device->CreateBuffer(&desc, &init, out), "Mesh geometry");
     };
-    upload(points, D3D11_BIND_VERTEX_BUFFER, mesh.vertices.GetAddressOf());
-    upload(triangles, D3D11_BIND_INDEX_BUFFER, mesh.indices.GetAddressOf());
-    return mesh;
+    upload(points, D3D11_BIND_VERTEX_BUFFER, vertices.GetAddressOf());
+    upload(triangles, D3D11_BIND_INDEX_BUFFER, indices.GetAddressOf());
 }

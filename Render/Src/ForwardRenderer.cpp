@@ -25,29 +25,32 @@ void ForwardRenderer::Resize() {
     context.resources.main = ViewTarget(graphics.GetDevice(), graphics.GetWidth(), graphics.GetHeight(), samples);
 }
 
-void OpaquePass::Execute(RenderContext& context) {
+void OpaquePass::Execute(RenderContext& context, PassStats& stats) {
     context.states.Apply(context.gpu, Pipeline::Opaque);
-    context.Draw(context.queue.opaque);
+    context.Draw(context.queue.opaque, stats);
 }
 
-void SkyboxPass::Execute(RenderContext& context, Skybox& sky) {
+void SkyboxPass::Execute(RenderContext& context, Skybox& sky, PassStats& stats) {
     context.states.Apply(context.gpu, Pipeline::Sky);
     sky.Draw(context.gpu);
+    stats.RecordDraw(sky.InputTriangles());
 }
 
-void TransparentPass::Execute(RenderContext& context) {
+void TransparentPass::Execute(RenderContext& context, PassStats& stats) {
     context.states.Apply(context.gpu, Pipeline::Transparent);
-    context.Draw(context.queue.transparent);
+    context.Draw(context.queue.transparent, stats);
 }
 
-void ForwardRenderer::RenderView(Camera& camera, Skybox& sky, ViewTarget& target) {
-    context.queue.SortTransparent(camera.GetPosition());
-    context.view.SetData(context.gpu, {camera.GetCameraMatrix(), camera.GetCameraDirection(),
-                                      0, camera.GetPosition()});
+void ForwardRenderer::RenderView(Camera& camera, const FrameData& frame, ViewTarget& target, ViewStats& stats) {
+    const auto& viewport = target.color.Viewport();
+    camera.SetViewport(UINT(viewport.Width), UINT(viewport.Height));
+    const auto& view = camera.View();
+    context.queue.BuildView(frame.objects, view, stats, options.culling, options.transparency);
+    context.view.SetData(context.gpu, {view.viewProjection, view.direction, 0, view.position});
     target.color.Begin(context.gpu, target.depth);
-    opaque.Execute(context);
-    if (options.sky) skybox.Execute(context, sky);
-    if (options.transparency) transparent.Execute(context);
+    opaque.Execute(context, stats.opaque);
+    if (options.sky) skybox.Execute(context, frame.sky, stats.sky);
+    if (options.transparency) transparent.Execute(context, stats.transparent);
     target.color.Resolve(context.gpu);
 }
 
@@ -72,6 +75,7 @@ void ForwardRenderer::Composite() {
     auto viewport = graphics.GetViewport();
     auto& resources = context.resources;
     toneMap.Execute(context, resources.main.color.SRV(), viewport, options);
+    context.stats.toneMap.RecordDraw(1);
     ui.Execute(context, toneMap, viewport, options);
     context.gpu->RSSetViewports(1, &viewport);
 }
@@ -83,14 +87,16 @@ void UiPass::Execute(RenderContext& context, ToneMapPass& screen, D3D11_VIEWPORT
     if (options.preview) {
         D3D11_VIEWPORT inset{viewport.Width - size, 0, size, size * 9 / 16, 0, 1};
         screen.Execute(context, resources.secondary.color.SRV(), inset, options);
+        context.stats.ui.RecordDraw(1);
     }
     if (options.shadows && options.debugDepth) {
         screen.Execute(context, resources.sun.SRV(), {0, 0, size, size, 0, 1}, options, true);
+        context.stats.ui.RecordDraw(1);
     }
 }
 
 void ForwardRenderer::Render(const FrameData& frame) {
-    context.queue.Build(frame.objects);
+    context.stats = {};
     context.BindBuffers();
     FrameCB data{};
     data.time = frame.time;
@@ -112,9 +118,9 @@ void ForwardRenderer::Render(const FrameData& frame) {
     data.shadows = options.shadows;
     context.frame.SetData(context.gpu, data);
 
-    if (options.shadows) shadows.Execute(context, data.lightMatrix, frame.point);
+    if (options.shadows) shadows.Execute(context, data.lightMatrix, frame.point, frame.objects, options.culling);
     frame.sky.Environment().Bind();
-    if (options.preview) RenderView(frame.secondary, frame.sky, context.resources.secondary);
-    RenderView(frame.main, frame.sky, context.resources.main);
+    if (options.preview) RenderView(frame.secondary, frame, context.resources.secondary, context.stats.secondary);
+    RenderView(frame.main, frame, context.resources.main, context.stats.main);
     Composite();
 }

@@ -1,49 +1,49 @@
 #include "Render/Inc/Camera.h"
-//
-// Created by kotk4 on 30.08.2024.
-//
+#include <cmath>
+#include <stdexcept>
 
-Camera::Camera(UINT width, UINT height, float fov, float nearZ, float farZ) {
-    m_fov = fov;
-    m_aspectRatio = (float)width/(float)height;
-    m_nearZ = nearZ;
-    m_farZ = farZ;
-
-    SetTransform(XMFLOAT3(0.0f, 0.0f, -0.9f), XMFLOAT3(0.0f, 0.0f, 1.0f));
-
-    CalculateCameraMatrix();
+Camera::Camera(UINT width, UINT height, float fov, float nearZ, float farZ)
+    : fov(XMConvertToRadians(fov)) {
+    if (!(width && height && nearZ > 0 && farZ > nearZ && fov > 0 && fov < 180))
+        throw std::invalid_argument("Invalid camera projection");
+    data.nearZ = nearZ;
+    data.farZ = farZ;
+    data.position = {0, 0, -0.9f};
+    data.direction = {0, 0, 1};
+    SetViewport(width, height);
 }
 
-void Camera::CalculateCameraMatrix() {
-    XMFLOAT3 up = XMFLOAT3(0.0f, 1.0f, 0.0f);
-
-    XMVECTOR vPos = XMLoadFloat3(&m_position);
-    XMVECTOR vDir = XMLoadFloat3(&m_direction);
-    XMVECTOR vUp = XMLoadFloat3(&up);
-
-    XMMATRIX projMatrix = XMMatrixPerspectiveFovLH(XMConvertToRadians(m_fov),
-                                                   m_aspectRatio, m_nearZ, m_farZ);
-    XMMATRIX viewMatrix = XMMatrixLookToLH(vPos, vDir, vUp);
-
-    XMStoreFloat4x4(&m_cameraMatrix, XMMatrixMultiply(viewMatrix, projMatrix));
-}
-
-XMFLOAT4X4 Camera::GetCameraMatrix() {
-    return m_cameraMatrix;
+void Camera::SetViewport(UINT width, UINT height) {
+    if (!width || !height || (data.viewport.Width == width && data.viewport.Height == height)) return;
+    data.viewport = {0, 0, float(width), float(height), 0, 1};
+    Update();
 }
 
 void Camera::SetTransform(XMFLOAT3 position, XMFLOAT3 viewDirection) {
-    m_position = position;
-    m_direction = viewDirection;
-
-    CalculateCameraMatrix();
+    const auto direction = XMLoadFloat3(&viewDirection);
+    if (XMVectorGetX(XMVector3LengthSq(direction)) < 1e-10f)
+        throw std::invalid_argument("Camera direction must be nonzero");
+    data.position = position;
+    XMStoreFloat3(&data.direction, XMVector3Normalize(direction));
+    Update();
 }
 
-XMFLOAT3 Camera::GetCameraDirection() {
-    return m_direction;
-}
+void Camera::Update() {
+    const auto up = std::abs(data.direction.y) > 0.9999f ? g_XMIdentityR2 : g_XMIdentityR1;
+    const auto view = XMMatrixLookToLH(XMLoadFloat3(&data.position), XMLoadFloat3(&data.direction), up);
+    const auto projection = XMMatrixPerspectiveFovLH(fov, data.viewport.Width / data.viewport.Height,
+                                                      data.nearZ, data.farZ);
+    const auto inverseView = XMMatrixInverse(nullptr, view);
+    XMStoreFloat4x4(&data.view, view);
+    XMStoreFloat4x4(&data.projection, projection);
+    XMStoreFloat4x4(&data.viewProjection, view * projection);
+    XMStoreFloat4x4(&data.inverseView, inverseView);
+    XMStoreFloat4x4(&data.inverseProjection, XMMatrixInverse(nullptr, projection));
+    XMStoreFloat4x4(&data.inverseViewProjection, XMMatrixInverse(nullptr, view * projection));
 
-void Camera::SetAspectRatio(float aspectRatio) {
-    m_aspectRatio = aspectRatio;
-    CalculateCameraMatrix();
+    BoundingFrustum local;
+    BoundingFrustum::CreateFromMatrix(local, projection);
+    local.Near = data.nearZ;
+    local.Far = data.farZ;
+    local.Transform(data.frustum, inverseView);
 }
